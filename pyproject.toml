@@ -25,6 +25,6 @@ build-backend = "hatchling.build"
 
 
 [tool.hatch.envs.default]
-dependencies = ['pygame']
+dependencies = ['pygame', 'numpy']
 
 

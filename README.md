@@ -1,6 +1,6 @@
 # gorillapy
 
-Gorilla.py is a Python &amp; Pygame remake of the classic QBasic game, GORILLA.BAS. Note that the name of the game is Gorillas but the filename was GORILLA.BAS. This Python version does not have sound.
+Gorilla.py is a Python &amp; Pygame remake of the classic QBasic game, GORILLA.BAS. Note that the name of the game is Gorillas but the filename was GORILLA.BAS. This Python version plays the original's PC speaker sounds (run it with `--mute` to turn them off).
 
 `pip install gorillapy`
 

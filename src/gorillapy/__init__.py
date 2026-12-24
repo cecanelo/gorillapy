@@ -15,11 +15,17 @@ If you like this, then check out inventwithpython.com to read the book (which ha
 
 The Pygame documentation is pretty good, and can be found at http://www.pygame.org/docs
 
-Unfortunately there is no sound with this game.
+The game plays the original's PC speaker sounds, from the same PLAY music strings. The code that turns them into
+sound is in sound.py. Run the game with --mute to turn the sound off.
 """
 
-import pygame, sys, time, random, math
+import argparse, pygame, sys, time, random, math
+import numpy # works out many trial throws at once for the computer player (see simulateThrows())
 from pygame.locals import *
+try:
+    from .sound import Speaker
+except ImportError: # when this file is run directly, not as part of the gorillapy package
+    from sound import Speaker
 """We'll import quite a few modules for this game. "pygame" has all the graphics & game-related functions that the
 Pygame game engine provides. "sys" has the exit() function. "time" has the sleep() function. "random" has the randint()
 function, and "math" contains the pi constant."""
@@ -69,10 +75,110 @@ SUN_X = 300
 SUN_Y = 10
 """The position of the sun in the sky."""
 
+DIFFICULTIES = {
+    1: {'name': 'No wind', 'startWind': (0, 0),  'windChange': 0, 'windLimit': 15, 'showWindValue': True},
+    2: {'name': 'Steady',  'startWind': (5, 15), 'windChange': 0, 'windLimit': 15, 'showWindValue': True},
+    3: {'name': 'Gusty',   'startWind': (5, 15), 'windChange': 2, 'windLimit': 15, 'showWindValue': True},
+    4: {'name': 'Stormy',  'startWind': (5, 15), 'windChange': 4, 'windLimit': 15, 'showWindValue': True},
+}
+DEFAULT_DIFFICULTY = 2
+"""The wind behavior of each difficulty level. Change these values to experiment with how the wind feels.
+No wind: no wind at all. Steady: a wind that stays the same for the whole round. Gusty: the wind changes a little
+between throws. Stormy: the wind can change a lot between throws.
+
+startWind:     the (lowest, highest) strength of the wind at the start of a round. Its direction is picked at random.
+windChange:    after each throw that doesn't end the round, a random amount from -windChange to +windChange
+               (0 included) is added to the wind. 0 means the wind stays the same for the whole round. The wind
+               changes direction if the amount added flips its sign.
+windLimit:     the wind is clamped between -windLimit and +windLimit, however it changes.
+showWindValue: whether the wind strength is shown as a number next to the wind arrow."""
+
+COMPUTER_DEFAULT_NAME = 'PC-Kong'
+COMPUTER_LEVELS = {
+    1: {'name': 'Easy',   'firstThrowHitRate': 0.10, 'aimError': 12.6, 'errorShrink': 0.86, 'windSetback': 0.05},
+    2: {'name': 'Medium', 'firstThrowHitRate': 0.20, 'aimError': 7.1,  'errorShrink': 0.80, 'windSetback': 0.08},
+    3: {'name': 'Hard',   'firstThrowHitRate': 0.40, 'aimError': 3.6,  'errorShrink': 0.55, 'windSetback': 0.30},
+}
+DEFAULT_COMPUTER_LEVEL = 2
+COMPUTER_SHRINK_VARIATION = 0.15
+COMPUTER_MIN_AIM_ERROR = 0.5
+COMPUTER_TYPING_DELAY = 0.15
+COMPUTER_SEARCH = {'minAngle': 10, 'maxAngle': 85, 'angleStep': 3, 'minVelocity': 4, 'maxVelocity': 300, 'velocityStep': 4}
+"""The computer player. Before each throw it secretly tries many throws with the game's own physics, and picks one
+that would hit, in the middle of a group of hitting throws. Then it spoils its aim on purpose by a random error:
+
+aimError:               how big the error is. The angle is off by about this many degrees, and the velocity by about
+                        this many percent (a bell curve, so most throws are close and a few are well off).
+firstThrowHitRate:      how often the level should hit with its first throw of a round. aimError is worked out from
+                        it: after changing a rate, run  python3 tools/calibrate_computer.py  and copy the aimError
+                        values it prints into the table above.
+errorShrink:            how fast the level homes in: after each miss in a round, the error is multiplied by a random
+                        number around this value, so the pace differs from round to round. Closer to 1 means it
+                        learns more slowly. The error goes back to full size when a new round starts.
+windSetback:            how much a change of wind sets the level back. Before each throw, the error grows by this much
+                        for every unit the wind changed since the computer's last throw (0.10 and a change of 3 make
+                        the error 30% bigger), as if its earlier corrections no longer worked. The wind only changes
+                        in Gusty and Stormy wind, so this makes those harder, even for the Hard computer.
+COMPUTER_SHRINK_VARIATION: how much the homing-in pace varies: each miss uses a shrink picked evenly between
+                        errorShrink minus and plus this value.
+COMPUTER_MIN_AIM_ERROR: the error never gets smaller than this, so even Hard can always miss. It also never grows
+                        bigger than the level's aimError.
+
+errorShrink, windSetback and COMPUTER_SHRINK_VARIATION don't change the first throw, so changing them needs no new
+aimError. To see how they change the game, run  python3 tools/simulate_games.py --quick  (computer against
+computer, for every level and wind difficulty).
+COMPUTER_TYPING_DELAY:  the seconds between the computer's key presses as it types its angle and velocity.
+COMPUTER_SEARCH:        the angles (in degrees) and velocities the computer tries, and the steps between them. Smaller
+                        steps search more finely but take longer."""
+
+SHOW_SHOT_VALUES = True
+"""When True, the angle and velocity a player typed stay on screen while the banana flies, until the next turn
+starts. When False they are erased before the throw, as in the original game. They are only text on the screen, so
+the banana can't hit them: collisions are checked on the skyline surface, which has no text on it."""
+
+BLOCK_LINE_OF_SIGHT = True
+"""When True, every round's skyline has buildings between the gorillas, so there is no straight line from one to the
+other and a fast, flat throw can't hit. A skyline that leaves a clear line is thrown away and a new one is made (about
+1 skyline in 5). Only the new skyline is checked: explosions during the round can still open a path. Fast throws that
+curve just over the top of a building can still hit on some skylines. When False, every skyline is used, as in the
+original game."""
+
+SOUND_VOLUME = 0.2
+"""How loud the sound is, from 0 (silent) to 1 (the loudest). Square waves are harsh, so 0.2 is a moderate level."""
+
+MUSIC = {
+    'startTune':   'MBT160O1L8CDEDCDL4ECC',
+    'introDance':  ['t120o1l16b9n0baan0bn0bn0baaan0b9n0baan0b',
+                    'o2l16e-9n0e-d-d-n0e-n0e-n0e-d-d-d-n0e-9n0e-d-d-n0e-',
+                    'o2l16g-9n0g-een0g-n0g-n0g-eeen0g-9n0g-een0g-',
+                    'o2l16b9n0baan0g-n0g-n0g-eeen0o1b9n0baan0b'],
+    'introRiff':   'T160O0L32EFGEFDC',
+    'throw':       'MBo0L32A-L64CL16BL64A+',
+    'buildingHit': 'MBO0L32EFGEFDC',
+    'gorillaHit':  'MBO0L16EFGEFDC',
+    'victory':     'MFO0L32EFGEFDC',
+}
+"""The original game's PLAY music strings, copied exactly from GORILLA.BAS. See sound.py for what the letters mean.
+Strings that don't set a tempo use the last tempo set, as in QBasic: the start tune sets 160 for the whole game."""
+
+pygame.mixer.pre_init(44100, -16, 1, 512)
+"""This must come before pygame.init(). A small buffer (512 samples) makes sounds start without a noticeable delay."""
 pygame.init()
 GAME_FONT = pygame.font.SysFont(None, 20)
 """The pygame.init() function needs to be called before calling any of the Pygame functions.
 We will use the default system font at a size of 20 points."""
+
+DISPLAY_SURF = None
+"""The real window, or in fullscreen the whole monitor at its own resolution. It is set up by setupDisplay()."""
+GAME_CANVAS = None
+"""The 640x350 surface the whole game is drawn on. In a window this is the window itself. In fullscreen it is a
+separate surface that updateScreen() enlarges onto DISPLAY_SURF."""
+SCALED_RECT = None
+"""Where the enlarged GAME_CANVAS goes on DISPLAY_SURF in fullscreen, or None in a window."""
+
+SPEAKER = Speaker(enabled=False)
+"""Plays the game's sounds. main() replaces it with one that makes sound, unless the game was started with --mute.
+A silent speaker still takes the same time to "play" music, so the animations keep their pace."""
 
 # orientation of the banana:
 RIGHT = 0
@@ -360,7 +466,8 @@ def drawText(text, surfObj, x, y, fgcol, bgcol, pos='left'):
     If the pos parameter is "left", then the x,y parameter specifies the top left corner of the text rectangle.
     If the pos parameter is "center", then the x,y parameter specifies the middle top point of the text rectangle."""
 
-    textobj = GAME_FONT.render(text, 1, fgcol, bgcol) # creates the text in memory (it's not on a surface yet).
+    textobj = GAME_FONT.render(text, False, fgcol, bgcol) # creates the text in memory (it's not on a surface yet).
+    # Anti-aliasing is off (False), so letters have hard pixel edges that stay crisp when fullscreen enlarges them.
     textrect = textobj.get_rect()
 
     if pos == 'left':
@@ -368,8 +475,8 @@ def drawText(text, surfObj, x, y, fgcol, bgcol, pos='left'):
     elif pos == 'center':
         textrect.midtop = (x, y)
     surfObj.blit(textobj, textrect) # draws the text onto the surface
-    """Remember that the text will only appear on the screen if you pass the pygame.Surface object that was
-    returned from the call to pygame.display.set_mode(), and only after pygame.display.update() is called."""
+    """Remember that the text will only appear on the screen if you pass the game canvas surface returned from
+    the call to setupDisplay(), and only after updateScreen() is called."""
     return textrect
 
 def getModCase(s, mod):
@@ -424,14 +531,16 @@ def inputMode(prompt, screenSurf, x, y, fgcol, bgcol, maxlen=12, allowed=None, p
                         drawText(prompt + inputText + cursorShow, screenSurf, textrect.left, textrect.top, bgcol, bgcol, 'left')
                         inputText = inputText[:-1]
                 else:
+                    if event.key < 32 or event.key >= 127:
+                        continue # keys that don't type a character, such as Shift or the arrows, are ignored
                     if len(inputText) >= maxlen or (allowed is not None and chr(event.key) not in allowed):
+                        SPEAKER.beep() # the key can't be typed here, so beep like the original game did
                         continue
-                    if event.key >= 32 and event.key < 128:
-                        inputText += getModCase(chr(event.key), event.mod)
+                    inputText += getModCase(chr(event.key), event.mod)
 
         textrect = drawText(prompt + cursorShow, screenSurf, x, y, fgcol, bgcol, pos)
         drawText(prompt + inputText + cursorShow, screenSurf, textrect.left, textrect.top, fgcol, bgcol, 'left')
-        pygame.display.update()
+        updateScreen()
         GAME_CLOCK.tick(FPS)
     return inputText
 
@@ -458,7 +567,7 @@ def drawBanana(screenSurf, orient, x, y):
 
 def drawSun(screenSurf, shocked=False):
     """Draws the sun sprite onto the screenSurf surface. If shocked is True, then use the shocked-looking face,
-    otherwise use the normal smiley face. This function does not call python.display.update()"""
+    otherwise use the normal smiley face. This function does not call updateScreen()"""
     if shocked:
         screenSurf.blit(SUN_SHOCKED_SURF, (SUN_X, SUN_Y))
     else:
@@ -477,7 +586,7 @@ def drawGorilla(screenSurf, x, y, arms=BOTH_ARMS_DOWN):
         gorSurf = GOR_RIGHT_SURF
     """Above we choose which surface object we will use to draw the gorilla, depending on the "arms" parameter.
     The call to screenSurf.blit() will draw the surface onto the screen (but it won't show up on the screen until
-    pygame.display.update() is called."""
+    updateScreen() is called."""
 
     screenSurf.blit(gorSurf, (x, y))
 
@@ -599,6 +708,41 @@ def placeGorillas(buildCoords):
     # The format of the gorPos list is [(p1 x, p1 y), (p2 x, p2 y)]
     return gorPos
 
+def gorillaPoints(gor):
+    """Returns nine points on a gorilla whose top left corner is gor: its four corners, the middles of its four
+    sides, and its center."""
+    width, height = GOR_DOWN_SURF.get_size()
+    return [(gor[0] + dx, gor[1] + dy) for dx in (0, width // 2, width - 1) for dy in (0, height // 2, height - 1)]
+
+def hasLineOfSight(skylineSurf, gor1, gor2):
+    """Returns True if a straight line from one gorilla to the other misses every building. It tries the lines between
+    nine points on each gorilla (see gorillaPoints()), and walks along each line one pixel at a time, checking that
+    every pixel is sky."""
+    skyMask = makeSkyMask(skylineSurf)
+    for start in gorillaPoints(gor1):
+        for end in gorillaPoints(gor2):
+            steps = max(abs(end[0] - start[0]), abs(end[1] - start[1]))
+            clear = True
+            for i in range(1, steps):
+                x = round(start[0] + (end[0] - start[0]) * i / steps)
+                y = round(start[1] + (end[1] - start[1]) * i / steps)
+                if not skyMask.get_at((x, y)): # a building is in the way
+                    clear = False
+                    break
+            if clear:
+                return True
+    return False
+
+def makeRound():
+    """Makes the skyline for a new round and places the gorillas on it. Returns the skyline surface and the gorillas'
+    positions. If BLOCK_LINE_OF_SIGHT is True, skylines with a clear straight line between the gorillas are thrown
+    away until one without is made."""
+    while True:
+        skylineSurf, buildCoords = makeCityScape()
+        gorPos = placeGorillas(buildCoords)
+        if not BLOCK_LINE_OF_SIGHT or not hasLineOfSight(skylineSurf, gorPos[0], gorPos[1]):
+            return skylineSurf, gorPos
+
 def waitForPlayerToPressKey():
     """Calling this function will pause the program until the user presses a key. The key is returned."""
     while True:
@@ -623,6 +767,7 @@ def showStartScreen(screenSurf):
     remains until the user presses a key."""
     vertAdj = 0
     horAdj = 0
+    SPEAKER.play(MUSIC['startTune']) # plays in the background while the stars move
     while not checkForKeyPress():
         screenSurf.fill(BLACK_COLOR)
 
@@ -638,21 +783,30 @@ def showStartScreen(screenSurf):
         drawText('Your mission is to hit your opponent with the exploding', screenSurf, SCR_WIDTH / 2, 110, GRAY_COLOR, BLACK_COLOR, pos='center')
         drawText('banana by varying the angle and power of your throw, taking', screenSurf, SCR_WIDTH / 2, 130, GRAY_COLOR, BLACK_COLOR, pos='center')
         drawText('into account wind speed, gravity, and the city skyline.', screenSurf, SCR_WIDTH / 2, 150, GRAY_COLOR, BLACK_COLOR, pos='center')
-        drawText('The wind speed is shown by a directional arrow at the bottom', screenSurf, SCR_WIDTH / 2, 170, GRAY_COLOR, BLACK_COLOR, pos='center')
-        drawText('of the playing field, its length relative to its strength.', screenSurf, SCR_WIDTH / 2, 190, GRAY_COLOR, BLACK_COLOR, pos='center')
+        drawText('The wind is shown by an arrow at the bottom of the playing field,', screenSurf, SCR_WIDTH / 2, 170, GRAY_COLOR, BLACK_COLOR, pos='center')
+        drawText('its length relative to its strength, and by its value.', screenSurf, SCR_WIDTH / 2, 190, GRAY_COLOR, BLACK_COLOR, pos='center')
         drawText('Press any key to continue', screenSurf, SCR_WIDTH / 2, 300, GRAY_COLOR, BLACK_COLOR, pos='center')
 
-        pygame.display.update()
+        updateScreen()
         GAME_CLOCK.tick(FPS)
 
 def showGameOverScreen(screenSurf, p1name, p1score, p2name, p2score):
     """Draws the game over screen to screenSurf, showing the players' names and scores. This screen has rotating
-    red stars too, and hangs around until the user presses a key."""
+    red stars too, and hangs around until the player presses P or S. Returns True for P (play again with the same
+    settings) and False for S (go to the settings screen). Other keys are ignored, so a key pressed during the
+    last throw can't skip this screen by accident."""
     p1score = str(p1score)
     p2score = str(p2score)
     vertAdj = 0
     horAdj = 0
-    while not checkForKeyPress():
+    pygame.event.clear() # forget keys pressed before this screen appeared
+    while True:
+        key = checkForKeyPress()
+        if key == K_p:
+            return True
+        if key == K_s:
+            return False
+
         screenSurf.fill(BLACK_COLOR)
 
         drawStars(screenSurf, vertAdj, horAdj)
@@ -669,9 +823,11 @@ def showGameOverScreen(screenSurf, p1name, p1score, p2name, p2score):
         drawText(p1score, screenSurf, 395, 170, GRAY_COLOR, BLACK_COLOR)
         drawText(p2name, screenSurf, 225, 185, GRAY_COLOR, BLACK_COLOR)
         drawText(p2score, screenSurf, 395, 185, GRAY_COLOR, BLACK_COLOR)
-        drawText('Press any key to continue', screenSurf, SCR_WIDTH / 2, 298, GRAY_COLOR, BLACK_COLOR, pos='center')
+        drawText('P = Play again with the same settings', screenSurf, SCR_WIDTH / 2, 250, GRAY_COLOR, BLACK_COLOR, pos='center')
+        drawText('S = Change the settings', screenSurf, SCR_WIDTH / 2, 270, GRAY_COLOR, BLACK_COLOR, pos='center')
+        drawText('Esc = Quit', screenSurf, SCR_WIDTH / 2, 290, GRAY_COLOR, BLACK_COLOR, pos='center')
 
-        pygame.display.update()
+        updateScreen()
         GAME_CLOCK.tick(FPS)
 
 def drawStars(screenSurf, vertAdj, horAdj):
@@ -690,50 +846,71 @@ def drawStars(screenSurf, vertAdj, horAdj):
 
 
 
+def askSetting(prompt, screenSurf, y, default, maxlen, allowed=None):
+    """Shows one question of the settings screen and returns the answer, or default if the player just presses
+    Enter. Esc asks the question again."""
+    answer = None
+    while answer is None:
+        answer = inputMode(prompt, screenSurf, SCR_WIDTH / 2 - 155, y, GRAY_COLOR, BLACK_COLOR, maxlen=maxlen, allowed=allowed, pos='left', cursorBlink=True)
+    if answer == '':
+        return default
+    return answer
+
+def askLevel(prompt, levels, default, screenSurf, y):
+    """Asks for a level from a table like DIFFICULTIES or COMPUTER_LEVELS, with a legend of the level names on the
+    line below. The legend is drawn first, so the player can read it while choosing. Returns the level number."""
+    legend = '   '.join(str(level) + ' = ' + levels[level]['name'] for level in sorted(levels))
+    drawText(legend, screenSurf, SCR_WIDTH / 2 - 10, y + SETTINGS_LINE_SPACING, GRAY_COLOR, BLACK_COLOR, pos='center')
+    allowedLevels = ''.join(str(level) for level in levels)
+    return int(askSetting(prompt % (len(levels), default), screenSurf, y, default, 1, allowedLevels))
+
+SETTINGS_LINE_SPACING = 24
+"""The settings screen has up to 13 lines, so they are 24 pixels apart to fit on the 350 pixel high screen."""
+
 def showSettingsScreen(screenSurf):
-    """This is the screen that lets the user type in their name and settings for the game."""
-    p1name = None
-    p2name = None
-    points = None
-    gravity = None
-
+    """This is the screen that lets the user type in their name and settings for the game. Returns the two names,
+    the points to play to, the gravity, the wind difficulty, the computer's level (None when two people play, and
+    then the second name is the computer's) and the key pressed at the end: 'v' or 'p'."""
     screenSurf.fill(BLACK_COLOR)
+    y = 20 # each question goes on the next line down
 
-    while p1name is None:
-        p1name = inputMode("Name of Player 1 (Default = 'Player 1'):  ", screenSurf, SCR_WIDTH / 2 - 146, 50, GRAY_COLOR, BLACK_COLOR, maxlen=10, pos='left', cursorBlink=True)
-    if p1name == '':
-        p1name = 'Player 1'
+    opponent = askSetting("Play against: 1 = Human, 2 = Computer (Default = 1)?  ", screenSurf, y, '1', 1, '12')
+    y += SETTINGS_LINE_SPACING
+    computerLevel = None
 
-    while p2name is None:
-        p2name = inputMode("Name of Player 2 (Default = 'Player 2'):  ", screenSurf, SCR_WIDTH / 2 - 146, 80, GRAY_COLOR, BLACK_COLOR, maxlen=10, pos='left', cursorBlink=True)
-    if p2name == '':
-        p2name = 'Player 2'
-
-    while points is None:
-        points = inputMode("Play to how many total points (Default = 3)?  ", screenSurf, SCR_WIDTH / 2 - 155, 110, GRAY_COLOR, BLACK_COLOR, maxlen=6, allowed='0123456789', pos='left', cursorBlink=True)
-    if points == '':
-        points = 3
+    if opponent == '1':
+        p1name = askSetting("Name of Player 1 (Default = 'Player 1'):  ", screenSurf, y, 'Player 1', 10)
+        y += SETTINGS_LINE_SPACING
+        p2name = askSetting("Name of Player 2 (Default = 'Player 2'):  ", screenSurf, y, 'Player 2', 10)
+        y += SETTINGS_LINE_SPACING
     else:
-        points = int(points)
+        p1name = askSetting("Your name (Default = 'Player 1'):  ", screenSurf, y, 'Player 1', 10)
+        y += SETTINGS_LINE_SPACING
+        p2name = askSetting("Computer's name (Default = '%s'):  " % COMPUTER_DEFAULT_NAME, screenSurf, y, COMPUTER_DEFAULT_NAME, 10)
+        y += SETTINGS_LINE_SPACING
+        computerLevel = askLevel("Computer level (1-%d, Default = %d)?  ", COMPUTER_LEVELS, DEFAULT_COMPUTER_LEVEL, screenSurf, y)
+        y += SETTINGS_LINE_SPACING * 2 # the question and its legend
 
-    while gravity is None:
-        gravity = inputMode("Gravity in Meters/Sec (Earth = 9.8)?  ", screenSurf, SCR_WIDTH / 2 - 150, 140, GRAY_COLOR, BLACK_COLOR, maxlen=6, allowed='0123456789.', pos='left', cursorBlink=True)
-    if gravity == '':
-        gravity = 9.8
-    else:
-        gravity = float(gravity)
+    difficulty = askLevel("Wind (1-%d, Default = %d)?  ", DIFFICULTIES, DEFAULT_DIFFICULTY, screenSurf, y)
+    y += SETTINGS_LINE_SPACING * 2
 
-    drawText('--------------', screenSurf, SCR_WIDTH / 2 -10, 170, GRAY_COLOR, BLACK_COLOR, pos='center')
-    drawText('V = View Intro', screenSurf, SCR_WIDTH / 2 -10, 200, GRAY_COLOR, BLACK_COLOR, pos='center')
-    drawText('P = Play Game', screenSurf, SCR_WIDTH / 2 -10, 230, GRAY_COLOR, BLACK_COLOR, pos='center')
-    drawText('Your Choice?', screenSurf, SCR_WIDTH / 2 -10, 260, GRAY_COLOR, BLACK_COLOR, pos='center')
-    pygame.display.update()
+    points = int(askSetting("Play to how many total points (Default = 3)?  ", screenSurf, y, '3', 6, '0123456789'))
+    y += SETTINGS_LINE_SPACING
+
+    gravity = float(askSetting("Gravity in Meters/Sec (Earth = 9.8)?  ", screenSurf, y, '9.8', 6, '0123456789.'))
+    y += SETTINGS_LINE_SPACING
+
+    drawText('--------------', screenSurf, SCR_WIDTH / 2 -10, y, GRAY_COLOR, BLACK_COLOR, pos='center')
+    drawText('V = View Intro', screenSurf, SCR_WIDTH / 2 -10, y + SETTINGS_LINE_SPACING, GRAY_COLOR, BLACK_COLOR, pos='center')
+    drawText('P = Play Game', screenSurf, SCR_WIDTH / 2 -10, y + SETTINGS_LINE_SPACING * 2, GRAY_COLOR, BLACK_COLOR, pos='center')
+    drawText('Your Choice?', screenSurf, SCR_WIDTH / 2 -10, y + SETTINGS_LINE_SPACING * 3, GRAY_COLOR, BLACK_COLOR, pos='center')
+    updateScreen()
 
     key = waitForPlayerToPressKey()
     while chr(key) != 'v' and chr(key) != 'p':
         key = waitForPlayerToPressKey()
 
-    return p1name, p2name, points, gravity, chr(key) # returns 'v' or 'p'
+    return p1name, p2name, points, gravity, difficulty, computerLevel, chr(key)
 
 def showIntroScreen(screenSurf, p1name, p2name):
     """This is the screen that plays if the user selected "view intro" from the starting screen."""
@@ -745,74 +922,132 @@ def showIntroScreen(screenSurf, p1name, p2name):
     x = 278
     y = 175
 
+    """Like the original, each dance move lasts as long as its piece of music, followed by a short rest."""
     for i in range(2):
         drawGorilla(screenSurf, x-13, y, RIGHT_ARM_UP)
         drawGorilla(screenSurf, x+47, y, LEFT_ARM_UP)
-        pygame.display.update()
+        updateScreen()
 
-        time.sleep(2)
+        SPEAKER.play(MUSIC['introDance'][i * 2], wait=True)
+        time.sleep(0.3)
 
         drawGorilla(screenSurf, x-13, y, LEFT_ARM_UP)
         drawGorilla(screenSurf, x+47, y, RIGHT_ARM_UP)
-        pygame.display.update()
+        updateScreen()
 
-        time.sleep(2)
+        SPEAKER.play(MUSIC['introDance'][i * 2 + 1], wait=True)
+        time.sleep(0.3)
 
     for i in range(4):
         drawGorilla(screenSurf, x-13, y, LEFT_ARM_UP)
         drawGorilla(screenSurf, x+47, y, RIGHT_ARM_UP)
-        pygame.display.update()
+        updateScreen()
 
-        time.sleep(0.3)
+        SPEAKER.play(MUSIC['introRiff'], wait=True)
+        time.sleep(0.1)
 
         drawGorilla(screenSurf, x-13, y, RIGHT_ARM_UP)
         drawGorilla(screenSurf, x+47, y, LEFT_ARM_UP)
-        pygame.display.update()
+        updateScreen()
 
-        time.sleep(0.3)
+        SPEAKER.play(MUSIC['introRiff'], wait=True)
+        time.sleep(0.1)
 
 
-def getShot(screenSurf, p1name, p2name, playerNum):
-    """getShot() is called when we want to get the angle and velocity from the player."""
+def drawLevels(screenSurf, difficulty, computerLevel):
+    """Draws the difficulty line at the top of the playing field: the computer's level just left of the sun (only
+    against the computer) and the wind difficulty just right of it. The sun sits in the middle of the top row, so the
+    line is split around it. Does nothing if difficulty is None."""
+    if difficulty is None:
+        return
+    if computerLevel is not None:
+        text = 'Computer: ' + COMPUTER_LEVELS[computerLevel]['name']
+        textWidth = GAME_FONT.size(text)[0]
+        drawText(text, screenSurf, SUN_X - 10 - textWidth, 2, WHITE_COLOR, SKY_COLOR)
+    drawText('Wind: ' + DIFFICULTIES[difficulty]['name'], screenSurf, sunRect.right + 10, 2, WHITE_COLOR, SKY_COLOR)
+
+def getShot(screenSurf, p1name, p2name, playerNum, computerShot=None, difficulty=None, computerLevel=None):
+    """getShot() is called when we want to get the angle and velocity from the player. For the computer player,
+    computerShot is the (angle, velocity) it chose, and it is typed into the prompts instead of read from the keys.
+    difficulty and computerLevel are only used to draw the difficulty line at the top (see drawLevels())."""
     pygame.draw.rect(screenSurf, SKY_COLOR, (0, 0, 200, 50))
     pygame.draw.rect(screenSurf, SKY_COLOR, (550, 0, 00, 50))
 
     drawText(p1name, screenSurf, 2, 2, WHITE_COLOR, SKY_COLOR)
     drawText(p2name, screenSurf, 538, 2, WHITE_COLOR, SKY_COLOR)
+    drawLevels(screenSurf, difficulty, computerLevel) # after the clearing above, which covers part of it
 
     if playerNum == 1:
         x = 2
     else:
         x = 538
 
-    angle = ''
-    while angle == '':
-        angle = inputMode('Angle:  ', screenSurf, x, 18, WHITE_COLOR, SKY_COLOR, maxlen=3, allowed='0123456789')
-    if angle is None: terminate()
-    angle = int(angle)
+    if computerShot is not None:
+        angleText, velocityText = str(computerShot[0]), str(computerShot[1])
+        computerTypes('Angle:  ', angleText, screenSurf, x, 18)
+        computerTypes('Velocity:  ', velocityText, screenSurf, x, 34)
+    else:
+        angleText = ''
+        while angleText == '':
+            angleText = inputMode('Angle:  ', screenSurf, x, 18, WHITE_COLOR, SKY_COLOR, maxlen=3, allowed='0123456789')
+        if angleText is None: terminate()
 
-    velocity = ''
-    while velocity == '':
-        velocity = inputMode('Velocity:  ', screenSurf, x, 34, WHITE_COLOR, SKY_COLOR, maxlen=3, allowed='0123456789')
-    if velocity is None: terminate()
-    velocity = int(velocity)
+        velocityText = ''
+        while velocityText == '':
+            velocityText = inputMode('Velocity:  ', screenSurf, x, 34, WHITE_COLOR, SKY_COLOR, maxlen=3, allowed='0123456789')
+        if velocityText is None: terminate()
+    angle = int(angleText)
+    velocity = int(velocityText)
 
-    # Erase the user's input
-    drawText('Angle:   ' + str(angle), screenSurf, x, 2, SKY_COLOR, SKY_COLOR)
-    drawText('Velocity:   ' + str(angle), screenSurf, x, 2, SKY_COLOR, SKY_COLOR)
-    pygame.display.update()
+    # Erase the user's input. When Enter is pressed, inputMode() leaves the prompt, the typed digits and three spaces
+    # where the cursor was. Drawing exactly that text again in the sky color, at the same spots, covers all of it.
+    drawText('Angle:  ' + angleText + '   ', screenSurf, x, 18, SKY_COLOR, SKY_COLOR)
+    drawText('Velocity:  ' + velocityText + '   ', screenSurf, x, 34, SKY_COLOR, SKY_COLOR)
+    drawShotValues(screenSurf, playerNum, angle, velocity)
+    updateScreen()
 
     if playerNum == 2:
         angle = 180 - angle
 
     return (angle, velocity)
 
+def drawShotValues(screenSurf, playerNum, angle, velocity):
+    """If SHOW_SHOT_VALUES is True, shows the angle and velocity the player typed, in the same spot as the prompts.
+    The numbers are written plainly, so 045 shows as 45. plotShot() calls this again after each banana frame, so the
+    banana flying over the text doesn't leave holes in it."""
+    if not SHOW_SHOT_VALUES:
+        return
+    if playerNum == 1:
+        x = 2
+    else:
+        x = 538
+    drawText('Angle:  ' + str(angle), screenSurf, x, 18, WHITE_COLOR, SKY_COLOR)
+    drawText('Velocity:  ' + str(velocity), screenSurf, x, 34, WHITE_COLOR, SKY_COLOR)
+
 def displayScore(screenSurf, oneScore, twoScore):
     """Draws the score on the screenSurf surface."""
     drawText(str(oneScore) + '>Score<' + str(twoScore), screenSurf, 270, 310, WHITE_COLOR, SKY_COLOR, pos='left')
 
-def plotShot(screenSurf, skylineSurf, angle, velocity, playerNum, wind, gravity, gor1, gor2):
-    # startx and starty is the upper left corner of the gorilla.
+def makeSkyMask(skylineSurf):
+    """Returns a pygame.Mask with a bit set for every sky-colored pixel of the skyline. A banana touching any pixel
+    that isn't sky has hit a building. Make a new mask after an explosion, since explosions change the skyline."""
+    return pygame.mask.from_threshold(skylineSurf, SKY_COLOR, (1, 1, 1, 255)) # (1, 1, 1) means "exactly this color"
+
+def touchesBuilding(skyMask, rect):
+    """Returns True if any pixel inside rect (the part of it on the screen) isn't sky."""
+    rect = rect.clip(pygame.Rect(0, 0, SCR_WIDTH, SCR_HEIGHT))
+    if rect.width == 0 or rect.height == 0:
+        return False
+    skyPixels = skyMask.overlap_area(pygame.Mask(rect.size, fill=True), rect.topleft)
+    return skyPixels < rect.width * rect.height
+
+def bananaFlight(angle, velocity, playerNum, wind, gravity, gor1, gor2, skyMask):
+    """Works out the banana's flight one frame at a time, without drawing anything. plotShot() uses it to show a
+    throw, and the computer player uses it to try out throws in secret, so both always agree on where a banana goes.
+
+    The angle is the one plotShot() gets (already mirrored for player 2). For each frame this yields a tuple of
+    (x, y, bananaShape, bananaRect, inPlay, hit). inPlay is False once the banana has left the screen, and hit is
+    None, 'gorilla1', 'gorilla2' or 'building'. The flight ends after a frame with a hit or with inPlay False."""
     angle = angle / 180.0 * math.pi
     initXVel = math.cos(angle) * velocity
     initYVel = math.sin(angle) * velocity
@@ -820,6 +1055,47 @@ def plotShot(screenSurf, skylineSurf, angle, velocity, playerNum, wind, gravity,
     gor1rect = pygame.Rect(gor1[0], gor1[1], gorWidth, gorHeight)
     gor2rect = pygame.Rect(gor2[0], gor2[1], gorWidth, gorHeight)
 
+    # startx and starty start as the upper left corner of the gorilla.
+    if playerNum == 1:
+        startx, starty = gor1
+    else:
+        startx, starty = gor2
+        startx += gorWidth
+    starty -= getBananaRect(0, 0, UP).height + BAN_UP_SURF.get_size()[1]
+
+    bananaShape = UP
+    t = 1.0
+    while True:
+        x = startx + (initXVel * t) + (0.5 * (wind / 5) * t**2)
+        y = starty + ((-1 * (initYVel * t)) + (0.5 * gravity * t**2))
+        """This is basically the equation that describes the banana's arc."""
+
+        inPlay = not (x >= SCR_WIDTH - 10 or x <= 3 or y >= SCR_HEIGHT)
+
+        bananaRect = getBananaRect(x, y, bananaShape)
+        if bananaShape == UP or bananaShape == DOWN:
+            bananaRect.left -= 2
+            bananaRect.top += 2
+
+        hit = None
+        if inPlay and y > 0:
+            if bananaRect.colliderect(gor1rect):
+                hit = 'gorilla1'
+            elif bananaRect.colliderect(gor2rect):
+                hit = 'gorilla2'
+            elif touchesBuilding(skyMask, bananaRect):
+                hit = 'building'
+
+        yield x, y, bananaShape, bananaRect, inPlay, hit
+        if hit or not inPlay:
+            return
+
+        bananaShape = nextBananaShape(bananaShape)
+        t += 0.1 # go forward in the plot.
+
+def plotShot(screenSurf, skylineSurf, angle, velocity, playerNum, wind, gravity, gor1, gor2, difficulty=None, computerLevel=None):
+    # difficulty and computerLevel are only used to repair the difficulty line at the top (see drawLevels()).
+    typedAngle = angle if playerNum == 1 else 180 - angle # undo getShot()'s mirroring, to show what was typed
 
     if playerNum == 1:
         gorImg = LEFT_ARM_UP
@@ -836,52 +1112,18 @@ def plotShot(screenSurf, skylineSurf, angle, velocity, playerNum, wind, gravity,
         starty = gor2[1]
 
     drawGorilla(screenSurf, startx, starty, gorImg)
-    pygame.display.update()
+    updateScreen()
+    SPEAKER.play(MUSIC['throw']) # plays in the background as the banana flies
     time.sleep(0.3)
     drawGorilla(screenSurf, startx, starty, BOTH_ARMS_DOWN)
-    pygame.display.update()
+    updateScreen()
     """Draw the gorilla throwing the banana."""
 
-    bananaShape = UP
-
-    if playerNum == 2:
-        startx += GOR_DOWN_SURF.get_size()[0]
-
-    starty -= getBananaRect(0, 0, bananaShape).height + BAN_UP_SURF.get_size()[1]
-
-    impact = False
-    bananaInPlay = True
-
-    t = 1.0
     sunHit = False
+    bananaSurfs = {UP: BAN_UP_SURF, DOWN: BAN_DOWN_SURF, LEFT: BAN_LEFT_SURF, RIGHT: BAN_RIGHT_SURF}
 
-    while not impact and bananaInPlay:
-        x = startx + (initXVel * t) + (0.5 * (wind / 5) * t**2)
-        y = starty + ((-1 * (initYVel * t)) + (0.5 * gravity * t**2))
-        """This is basically the equation that describes the banana's arc."""
-
-        if x >= SCR_WIDTH - 10 or x <= 3 or y >= SCR_HEIGHT:
-            bananaInPlay = False
-
-        bananaRect = getBananaRect(x, y, bananaShape)
-        if bananaShape == UP:
-            bananaSurf = BAN_UP_SURF
-            bananaRect.left -= 2
-            bananaRect.top += 2
-        elif bananaShape == DOWN:
-            bananaSurf = BAN_DOWN_SURF
-            bananaRect.left -= 2
-            bananaRect.top += 2
-        elif bananaShape == LEFT:
-            bananaSurf = BAN_LEFT_SURF
-        elif bananaShape == RIGHT:
-            bananaSurf = BAN_RIGHT_SURF
-
-        bananaShape = nextBananaShape(bananaShape)
-
-        srcPixArray = pygame.PixelArray(skylineSurf)
-        if bananaInPlay and y > 0:
-
+    for x, y, bananaShape, bananaRect, inPlay, hit in bananaFlight(angle, velocity, playerNum, wind, gravity, gor1, gor2, makeSkyMask(skylineSurf)):
+        if inPlay and y > 0:
             if sunRect.collidepoint(x, y):
                 # banana has hit the sun, so draw the "shocked" face.
                 sunHit = True
@@ -889,67 +1131,304 @@ def plotShot(screenSurf, skylineSurf, angle, velocity, playerNum, wind, gravity,
             # draw the appropriate sun face
             drawSun(screenSurf, shocked=sunHit)
 
-            if bananaRect.colliderect(gor1rect):
+            if hit == 'gorilla1':
                 # banana has hit player 1
 
                 """Note that we draw the explosion on the screen (on screenSurf) and on the separate skyline surface (on skylineSurf).
                 This is done so that bananas won't hit the sun or any text and accidentally think they've hit something. We also want
                 the skylineSurf surface object to keep track of what chunks of the buildings are left."""
+                SPEAKER.play(MUSIC['gorillaHit'])
                 doExplosion(screenSurf, skylineSurf, bananaRect.centerx, bananaRect.centery, explosionSize=int(GOR_EXPLOSION_SIZE*2/3), speed=0.005)
                 doExplosion(screenSurf, skylineSurf, bananaRect.centerx, bananaRect.centery, explosionSize=GOR_EXPLOSION_SIZE, speed=0.005)
                 drawSun(screenSurf)
                 return 'gorilla1'
-            elif bananaRect.colliderect(gor2rect):
+            elif hit == 'gorilla2':
                 # banana has hit player 2
+                SPEAKER.play(MUSIC['gorillaHit'])
                 doExplosion(screenSurf, skylineSurf, bananaRect.centerx, bananaRect.centery, explosionSize=int(GOR_EXPLOSION_SIZE*2/3), speed=0.005)
                 doExplosion(screenSurf, skylineSurf, bananaRect.centerx, bananaRect.centery, explosionSize=GOR_EXPLOSION_SIZE, speed=0.005)
                 screenSurf.fill(SKY_COLOR, bananaRect) # erase banana
                 drawSun(screenSurf)
                 return 'gorilla2'
-            elif collideWithNonColor(srcPixArray, screenSurf, bananaRect, SKY_COLOR):
+            elif hit == 'building':
                 # banana has hit a building
+                SPEAKER.play(MUSIC['buildingHit'])
                 doExplosion(screenSurf, skylineSurf, bananaRect.centerx, bananaRect.centery)
                 screenSurf.fill(SKY_COLOR, bananaRect) # erase banana
                 drawSun(screenSurf)
                 return 'building'
 
-        del srcPixArray
-        """Pygame doesn't let us blit a surface while there is a pixel array of it existing, so we delete it."""
-
-        screenSurf.blit(bananaSurf, (bananaRect.topleft))
-        pygame.display.update()
+        screenSurf.blit(bananaSurfs[bananaShape], (bananaRect.topleft))
+        updateScreen()
         time.sleep(0.02)
 
         screenSurf.fill(SKY_COLOR, bananaRect) # erase banana
-
-        t += 0.1 # go forward in the plot.
+        drawShotValues(screenSurf, playerNum, typedAngle, velocity) # repair the text if the banana flew over it
+        drawLevels(screenSurf, difficulty, computerLevel) # the same for the difficulty line
     drawSun(screenSurf)
     return 'miss'
+
+
+# The computer player.
+
+def simulateThrow(typedAngle, velocity, playerNum, wind, gravity, gor1, gor2, skyMask):
+    """Works out a throw without drawing it, using the same bananaFlight() as a real throw. The angle is the one a
+    player would type. Returns (hit, x, y): hit is 'gorilla1', 'gorilla2', 'building' or 'miss', and x, y is the
+    middle of the banana where its flight ended."""
+    angle = typedAngle if playerNum == 1 else 180 - typedAngle
+    for x, y, bananaShape, bananaRect, inPlay, hit in bananaFlight(angle, velocity, playerNum, wind, gravity, gor1, gor2, skyMask):
+        pass
+    return hit or 'miss', bananaRect.centerx, bananaRect.centery
+
+FLIGHT_TIMES = [1.0]
+"""The values of t that bananaFlight() goes through: 1.0, 1.1, 1.2 and so on. They are made the same way, by adding
+0.1 again and again, so they match bananaFlight() exactly (adding 0.1 many times gives slightly different numbers than
+multiplying, and a tiny difference could move a banana by one pixel). simulateThrows() adds more as it needs them."""
+
+FLIGHT_FRAMES_PER_STEP = 64     # simulateThrows() works out this many frames of every flight at a time
+FLIGHT_MAX_FRAMES = 20000       # a flight that hasn't ended by now counts as a miss (only possible with zero gravity)
+
+def flightTimes(count):
+    while len(FLIGHT_TIMES) < count:
+        FLIGHT_TIMES.append(FLIGHT_TIMES[-1] + 0.1)
+    return numpy.array(FLIGHT_TIMES[:count])
+
+def buildingTable(skylineSurf):
+    """Returns a table for counting building pixels quickly: entry [y, x] holds how many pixels that aren't sky are
+    above and to the left of pixel (x, y) (a "summed-area table"). The building pixels in any rectangle can then be
+    counted from just four entries, without looking at every pixel."""
+    pixels = pygame.surfarray.array3d(skylineSurf) # [x, y, color]
+    building = (pixels[:, :, 0] != SKY_COLOR[0]) | (pixels[:, :, 1] != SKY_COLOR[1]) | (pixels[:, :, 2] != SKY_COLOR[2])
+    table = numpy.zeros((SCR_HEIGHT + 1, SCR_WIDTH + 1), dtype=numpy.int32)
+    table[1:, 1:] = building.T.cumsum(axis=0, dtype=numpy.int32).cumsum(axis=1, dtype=numpy.int32)
+    return table
+
+def simulateThrows(throws, playerNum, wind, gravity, gor1, gor2, table):
+    """Works out many throws at once, with exactly the same results as simulateThrow() gives for each one, but much
+    faster: numpy calculates a whole block of frames of every flight in one go, instead of one frame of one flight at
+    a time. throws is a list of (angle, velocity) as a player would type them, and table comes from buildingTable().
+    Returns a list with a (hit, x, y) for each throw, like simulateThrow().
+
+    It follows bananaFlight() step by step: the same arc, the banana's rectangle cut down to whole pixels the same way
+    pygame.Rect does (towards zero), the same order of checks (gorilla 1, gorilla 2, then buildings, and only while
+    the banana is on the screen and below the top edge), and the flight ends at the first frame with a hit or with the
+    banana off the screen."""
+    count = len(throws)
+    if count == 0:
+        return []
+    gorWidth, gorHeight = GOR_DOWN_SURF.get_size()
+
+    # Where each flight starts and its starting speeds, worked out exactly as bananaFlight() does.
+    if playerNum == 1:
+        startx, starty = gor1
+    else:
+        startx, starty = gor2
+        startx += gorWidth
+    starty -= getBananaRect(0, 0, UP).height + BAN_UP_SURF.get_size()[1]
+    xVel = numpy.empty(count)
+    yVel = numpy.empty(count)
+    for i, (typedAngle, velocity) in enumerate(throws):
+        angle = typedAngle if playerNum == 1 else 180 - typedAngle
+        angle = angle / 180.0 * math.pi
+        xVel[i] = math.cos(angle) * velocity
+        yVel[i] = math.sin(angle) * velocity
+    windPull = 0.5 * (wind / 5)
+    gravityPull = 0.5 * gravity
+
+    # The banana's size and position shift for each frame of a block. It spins through its four shapes in the same
+    # order as in bananaFlight(), and a block is a whole number of spins, so every block uses the same values.
+    width, height, shiftX, shiftY = [], [], [], []
+    for frame in range(FLIGHT_FRAMES_PER_STEP):
+        shape = (UP + frame) % 4
+        rect = getBananaRect(0, 0, shape)
+        width.append(rect.width)
+        height.append(rect.height)
+        shiftX.append(-2 if shape in (UP, DOWN) else 0)
+        shiftY.append(2 if shape in (UP, DOWN) else 0)
+    width, height, shiftX, shiftY = [numpy.array(values, dtype=numpy.int32) for values in (width, height, shiftX, shiftY)]
+
+    results = [None] * count
+    active = numpy.arange(count) # the throws whose banana is still flying
+    firstFrame = 0
+    while len(active) and firstFrame < FLIGHT_MAX_FRAMES:
+        t = flightTimes(firstFrame + FLIGHT_FRAMES_PER_STEP)[firstFrame:]
+        tSquared = t ** 2
+        # One row per flying throw, one column per frame.
+        x = startx + (xVel[active, None] * t) + (windPull * tSquared)
+        y = starty + ((-1 * (yVel[active, None] * t)) + (gravityPull * tSquared))
+
+        left = x.astype(numpy.int32) + shiftX # astype() cuts towards zero, as pygame.Rect does
+        top = y.astype(numpy.int32) + shiftY
+        right = left + width
+        bottom = top + height
+
+        inPlay = ~((x >= SCR_WIDTH - 10) | (x <= 3) | (y >= SCR_HEIGHT))
+        checked = inPlay & (y > 0)
+        hitsGor1 = checked & (left < gor1[0] + gorWidth) & (gor1[0] < right) & (top < gor1[1] + gorHeight) & (gor1[1] < bottom)
+        hitsGor2 = checked & ~hitsGor1 & (left < gor2[0] + gorWidth) & (gor2[0] < right) & (top < gor2[1] + gorHeight) & (gor2[1] < bottom)
+
+        # Building pixels inside the banana's rectangle, cut to the screen, counted from the summed-area table.
+        cl = numpy.minimum(numpy.maximum(left, 0), SCR_WIDTH)
+        cr = numpy.minimum(numpy.maximum(right, 0), SCR_WIDTH)
+        ct = numpy.minimum(numpy.maximum(top, 0), SCR_HEIGHT)
+        cb = numpy.minimum(numpy.maximum(bottom, 0), SCR_HEIGHT)
+        buildingPixels = table[cb, cr] - table[ct, cr] - table[cb, cl] + table[ct, cl]
+        hitsBuilding = checked & ~hitsGor1 & ~hitsGor2 & (cr > cl) & (cb > ct) & (buildingPixels > 0)
+
+        ends = ~inPlay | hitsGor1 | hitsGor2 | hitsBuilding
+        ended = ends.any(axis=1)
+        rows = numpy.nonzero(ended)[0]
+        k = ends[rows].argmax(axis=1) # the first frame where each of these flights ends
+        hitCodes = numpy.where(hitsGor1[rows, k], 1, numpy.where(hitsGor2[rows, k], 2, numpy.where(hitsBuilding[rows, k], 3, 0)))
+        # The middle of the banana's rectangle, as pygame.Rect's centerx and centery work it out.
+        middleX = left[rows, k] + width[k] // 2
+        middleY = top[rows, k] + height[k] // 2
+        for throwIndex, code, mx, my in zip(active[rows].tolist(), hitCodes.tolist(), middleX.tolist(), middleY.tolist()):
+            results[throwIndex] = (('miss', 'gorilla1', 'gorilla2', 'building')[code], mx, my)
+        active = active[~ended]
+        firstFrame += FLIGHT_FRAMES_PER_STEP
+
+    for i in active: # flights that never ended
+        results[i] = ('miss', 0, 0)
+    return results
+
+def chooseComputerShot(playerNum, wind, gravity, gor1, gor2, skylineSurf):
+    """Returns the (angle, velocity) the computer would like to throw, before any error is added. It tries the
+    throws in COMPUTER_SEARCH and, if some would hit the other gorilla, picks one surrounded by other hits, so that
+    a small error still has a fair chance of hitting. If none would hit (a tall building may be in the way), it
+    picks the throw that ends nearest the other gorilla, which usually blasts a hole in the building that's in the
+    way. This doesn't use any randomness, so the same situation always gives the same answer."""
+    table = buildingTable(skylineSurf)
+    if playerNum == 1:
+        target, me, targetPos = 'gorilla2', 'gorilla1', gor2
+    else:
+        target, me, targetPos = 'gorilla1', 'gorilla2', gor1
+    gorWidth, gorHeight = GOR_DOWN_SURF.get_size()
+    targetX, targetY = targetPos[0] + gorWidth / 2.0, targetPos[1] + gorHeight / 2.0
+
+    results = {} # (angle, velocity) -> (hit, x, y), for every throw tried so far
+    def tryThrows(throws):
+        # Works out all the throws in the list that haven't been tried yet, in one go (much faster than one by one).
+        new = [throw for throw in dict.fromkeys(throws) if throw not in results]
+        for throw, result in zip(new, simulateThrows(new, playerNum, wind, gravity, gor1, gor2, table)):
+            results[throw] = result
+
+    def tryThrow(angle, velocity):
+        if (angle, velocity) not in results:
+            tryThrows([(angle, velocity)])
+        return results[(angle, velocity)]
+
+    def hits(angle, velocity):
+        return 0 <= angle <= 180 and 1 <= velocity <= 999 and tryThrow(angle, velocity)[0] == target
+
+    def distanceToTarget(throw):
+        hit, x, y = tryThrow(*throw)
+        if hit == me:
+            return float('inf') # never choose to hit itself
+        return math.hypot(x - targetX, y - targetY)
+
+    s = COMPUTER_SEARCH
+    aStep, vStep = s['angleStep'], s['velocityStep']
+    coarse = [(a, v) for a in range(s['minAngle'], s['maxAngle'] + 1, aStep)
+                     for v in range(s['minVelocity'], s['maxVelocity'] + 1, vStep)]
+
+    def around(throw):
+        # Every whole-number throw between this coarse throw and its coarse neighbors.
+        a, v = throw
+        return [(a2, v2) for a2 in range(max(a - aStep, 0), min(a + aStep, 180) + 1)
+                         for v2 in range(max(v - vStep, 1), min(v + vStep, 999) + 1)]
+
+    tryThrows(coarse)
+    coarseHits = set(throw for throw in coarse if hits(*throw))
+    if not coarseHits:
+        best = min(coarse, key=distanceToTarget)
+        tryThrows(around(best))
+        return min(around(best), key=distanceToTarget)
+
+    def coarseScore(throw):
+        # How many of its coarse neighbors also hit; ties go to angles near 45 degrees, then to softer throws.
+        a, v = throw
+        neighbors = sum(1 for da in (-aStep, 0, aStep) for dv in (-vStep, 0, vStep) if (a + da, v + dv) in coarseHits)
+        return (neighbors, -abs(a - 45), -v)
+    center = max(coarseHits, key=coarseScore)
+
+    def fineScore(throw):
+        # How many whole-number throws next to it (1 degree, 2 velocity) also hit; ties go to the coarse center.
+        a, v = throw
+        neighbors = sum(1 for da in (-1, 0, 1) for dv in (-2, -1, 0, 1, 2) if hits(a + da, v + dv))
+        return (neighbors, -abs(a - center[0]) - abs(v - center[1]))
+    # Try every throw the scoring below will look at in one go: the throws around the center and their neighbors.
+    tryThrows([(a + da, v + dv) for a, v in around(center) for da in (-1, 0, 1) for dv in (-2, -1, 0, 1, 2)
+               if 0 <= a + da <= 180 and 1 <= v + dv <= 999])
+    return max([throw for throw in around(center) if hits(*throw)], key=fineScore)
+
+def newComputerRound(level):
+    """Returns what the computer remembers during a round, at the start of one: its current aim error (full size)
+    and the wind of its last throw (none yet). Pass it to computerShot() and computerMissed()."""
+    return {'aimError': COMPUTER_LEVELS[level]['aimError'], 'lastWind': None}
+
+def computerShot(memory, level, playerNum, wind, gravity, gor1, gor2, skylineSurf):
+    """Returns the (angle, velocity) the computer throws, as a player would type it. If the wind changed since its
+    last throw, its aim error first grows by the level's windSetback for each unit of change (but never beyond the
+    level's starting aimError). Then it finds its best throw for the current wind and adds its aim error."""
+    settings = COMPUTER_LEVELS[level]
+    if memory['lastWind'] is not None:
+        windChange = abs(wind - memory['lastWind'])
+        memory['aimError'] = min(memory['aimError'] * (1 + settings['windSetback'] * windChange), settings['aimError'])
+    memory['lastWind'] = wind
+    bestShot = chooseComputerShot(playerNum, wind, gravity, gor1, gor2, skylineSurf)
+    return addAimError(bestShot[0], bestShot[1], memory['aimError'])
+
+def computerMissed(memory, level):
+    """After a miss, the aim error shrinks by a random amount around the level's errorShrink, staying between
+    COMPUTER_MIN_AIM_ERROR and the level's starting aimError."""
+    settings = COMPUTER_LEVELS[level]
+    shrink = random.uniform(settings['errorShrink'] - COMPUTER_SHRINK_VARIATION, settings['errorShrink'] + COMPUTER_SHRINK_VARIATION)
+    memory['aimError'] = min(max(memory['aimError'] * shrink, COMPUTER_MIN_AIM_ERROR), settings['aimError'])
+
+def addAimError(angle, velocity, aimError, angleChance=None, velocityChance=None):
+    """Spoils a throw on purpose. The angle moves by aimError degrees times a random bell-curve number, and the
+    velocity by aimError percent times another one. Both are rounded to whole numbers, as a player has to type.
+    angleChance and velocityChance replace the random numbers; the calibration script uses them to repeat tests."""
+    if angleChance is None:
+        angleChance = random.gauss(0, 1)
+    if velocityChance is None:
+        velocityChance = random.gauss(0, 1)
+    angle = int(round(angle + aimError * angleChance))
+    velocity = int(round(velocity * (1 + aimError * velocityChance / 100.0)))
+    return min(max(angle, 0), 180), min(max(velocity, 1), 999)
+
+def computerPause(seconds):
+    """Waits, while still letting the player quit with Esc or by closing the window. Keys pressed meanwhile are
+    thrown away, so they don't end up in the player's next answer."""
+    endTime = time.time() + seconds
+    while time.time() < endTime:
+        for event in pygame.event.get():
+            if event.type == QUIT or (event.type == KEYUP and event.key == K_ESCAPE):
+                terminate()
+        pygame.time.wait(10)
+
+def computerTypes(prompt, text, screenSurf, x, y):
+    """Shows the computer typing text after prompt, one key at a time, the way inputMode() shows a player typing."""
+    for typed in range(len(text) + 1):
+        drawText(prompt + text[:typed] + '_', screenSurf, x, y, WHITE_COLOR, SKY_COLOR)
+        updateScreen()
+        computerPause(COMPUTER_TYPING_DELAY)
+    drawText(prompt + text + '   ', screenSurf, x, y, WHITE_COLOR, SKY_COLOR) # as inputMode() leaves it after Enter
+    updateScreen()
 
 def victoryDance(screenSurf, x, y):
     """Given the x,y coordinates of the topleft corner of the gorilla sprite, this goes through
     the victory dance routine of the gorilla where they start waving their arms in the air."""
     for i in range(4):
         screenSurf.blit(GOR_LEFT_SURF, (x, y))
-        pygame.display.update()
-        time.sleep(0.3)
+        updateScreen()
+        SPEAKER.play(MUSIC['victory'], wait=True)
+        time.sleep(0.2)
         screenSurf.blit(GOR_RIGHT_SURF, (x, y))
-        pygame.display.update()
-        time.sleep(0.3)
-
-
-def collideWithNonColor(pixArr, surfObj, rect, color):
-    """This checks the area (described by "rect") on pixArr (a pixel array derived from the surfObj surface object)
-    if it has any pixels that are not the color specified by the "color" parameter. This function is used to detect
-    if the banana has hit any non-sky colored parts (which means a gorilla or a building)."""
-    rightSide = min(rect.right, SCR_WIDTH)
-    bottomSide = min(rect.bottom, SCR_HEIGHT)
-
-    for x in range(rect.left, rightSide):
-        for y in range(rect.top, bottomSide):
-            if surfObj.unmap_rgb(pixArr[x][y]) != color:
-                return True
-    return False
+        updateScreen()
+        SPEAKER.play(MUSIC['victory'], wait=True)
+        time.sleep(0.2)
 
 
 def getBananaRect(x, y, shape):
@@ -962,16 +1441,35 @@ def getBananaRect(x, y, shape):
     if shape == RIGHT:
         return pygame.Rect((x, y), BAN_RIGHT_SURF.get_size())
 
-def getWind():
-    """Randomly determine what the wind speed and direction should be for this game."""
-    wind = random.randint(5, 15)
+def clampWind(wind, difficulty):
+    """Keeps the wind between -windLimit and +windLimit for the given difficulty."""
+    limit = DIFFICULTIES[difficulty]['windLimit']
+    return max(-limit, min(limit, wind))
+
+def getWind(difficulty):
+    """Randomly determine what the wind speed and direction should be at the start of a round."""
+    low, high = DIFFICULTIES[difficulty]['startWind']
+    wind = random.randint(low, high)
     if random.randint(0, 1):
         wind *= -1
-    return wind
+    return clampWind(wind, difficulty)
 
-def drawWind(screenSurf, wind):
-    """Draws the wind arrow on the screenSurf object at the bottom of the screen. The "wind" parameter comes from
-    a call to getWind()."""
+def changeWind(wind, difficulty):
+    """Returns the wind for the next throw of the same round. A random amount from -windChange to +windChange is
+    added, so the wind may stay the same, get stronger or weaker, or change direction."""
+    change = DIFFICULTIES[difficulty]['windChange']
+    return clampWind(wind + random.randint(-change, change), difficulty)
+
+def drawWind(screenSurf, wind, difficulty):
+    """Draws the wind arrow on the screenSurf object at the bottom of the screen, and the wind strength next to it
+    if the difficulty shows it. The "wind" parameter comes from a call to getWind() or changeWind()."""
+    if DIFFICULTIES[difficulty]['showWindValue']:
+        text = 'Wind: ' + str(abs(wind))
+        # Put the text left of the farthest point the arrow can reach, so the two never overlap.
+        maxArrowLength = max(d['windLimit'] for d in DIFFICULTIES.values()) * 3
+        textWidth, textHeight = GAME_FONT.size(text)
+        drawText(text, screenSurf, int(SCR_WIDTH / 2) - maxArrowLength - 10 - textWidth, SCR_HEIGHT - textHeight, WHITE_COLOR, SKY_COLOR)
+
     if wind != 0:
         wind *= 3
         pygame.draw.line(screenSurf, EXPLOSION_COLOR, (int(SCR_WIDTH / 2), SCR_HEIGHT - 5), (int(SCR_WIDTH / 2) + wind, SCR_HEIGHT - 5))
@@ -985,36 +1483,104 @@ def doExplosion(screenSurf, skylineSurf, x, y, explosionSize=BUILD_EXPLOSION_SIZ
     for r in range(1, explosionSize):
         pygame.draw.circle(screenSurf, EXPLOSION_COLOR, (x, y), r)
         pygame.draw.circle(skylineSurf, EXPLOSION_COLOR, (x, y), r)
-        pygame.display.update()
+        updateScreen()
         time.sleep(speed)
     for r in range(explosionSize, 1, -1):
         pygame.draw.circle(screenSurf, SKY_COLOR, (x, y), explosionSize)
         pygame.draw.circle(skylineSurf, SKY_COLOR, (x, y), explosionSize)
         pygame.draw.circle(screenSurf, EXPLOSION_COLOR, (x, y), r)
         pygame.draw.circle(skylineSurf, EXPLOSION_COLOR, (x, y), r)
-        pygame.display.update()
+        updateScreen()
         time.sleep(speed)
     pygame.draw.circle(screenSurf, SKY_COLOR, (x, y), 2)
     pygame.draw.circle(skylineSurf, SKY_COLOR, (x, y), 2)
+    updateScreen()
+
+
+def parse_args(argv=None):
+    """Parse command-line arguments for Gorillas.py."""
+    parser = argparse.ArgumentParser(
+        prog='gorillapy',
+        description='Gorillas.py - A Python/Pygame clone of the classic QBasic Gorillas game.',
+    )
+    parser.add_argument(
+        '-f',
+        '--fullscreen',
+        action='store_true',
+        help='Run the game in fullscreen mode.',
+    )
+    parser.add_argument(
+        '-m',
+        '--mute',
+        action='store_true',
+        help='Play without sound.',
+    )
+    return parser.parse_args(argv)
+
+
+def setupDisplay(fullscreen):
+    """Opens the game window, or the fullscreen display, and returns the 640x350 surface to draw the game on.
+
+    In fullscreen the game is enlarged by the biggest whole number that fits the monitor (2x on a 1366x768 screen)
+    and centered, with black borders around it. A whole number makes every game pixel an even block of screen
+    pixels, so text and graphics stay sharp. Stretching by an uneven amount such as 2.13x would make some game
+    pixels 2 screen pixels wide and others 3, which makes text look smudged."""
+    global DISPLAY_SURF, GAME_CANVAS, SCALED_RECT
+
+    if not fullscreen:
+        DISPLAY_SURF = pygame.display.set_mode((SCR_WIDTH, SCR_HEIGHT), 0, 32)
+        GAME_CANVAS = DISPLAY_SURF
+        SCALED_RECT = None
+        return GAME_CANVAS
+
+    DISPLAY_SURF = pygame.display.set_mode((0, 0), pygame.FULLSCREEN) # (0, 0) means the monitor's own resolution
+    screenWidth, screenHeight = DISPLAY_SURF.get_size()
+    scale = max(1, min(screenWidth // SCR_WIDTH, screenHeight // SCR_HEIGHT))
+    SCALED_RECT = pygame.Rect(0, 0, SCR_WIDTH * scale, SCR_HEIGHT * scale)
+    SCALED_RECT.center = (screenWidth // 2, screenHeight // 2)
+    DISPLAY_SURF.fill(BLACK_COLOR) # the borders around the game
+    GAME_CANVAS = pygame.Surface((SCR_WIDTH, SCR_HEIGHT)) # same pixel format as the skyline surface, for collisions
+    return GAME_CANVAS
+
+def updateScreen():
+    """Shows everything drawn on the game canvas so far. Call this instead of pygame.display.update()."""
+    if SCALED_RECT is not None:
+        # pygame.transform.scale() copies pixels without smoothing, so each game pixel becomes a sharp block.
+        DISPLAY_SURF.blit(pygame.transform.scale(GAME_CANVAS, SCALED_RECT.size), SCALED_RECT)
     pygame.display.update()
 
 
-def main():
-    winSurface = pygame.display.set_mode((SCR_WIDTH, SCR_HEIGHT), 0, 32)
-    """winSurface, being the surface object returned by pygame.display.set_mode(), will be drawn to the screen
-    every time pygame.display.update() is called."""
+def main(fullscreen=False, mute=False):
+    global SPEAKER
+    SPEAKER = Speaker(enabled=not mute, volume=SOUND_VOLUME)
 
-    # Uncomment either of the following lines to put the game into full screen mode.
-    ##winSurface = pygame.display.set_mode((SCR_WIDTH, SCR_HEIGHT), pygame.FULLSCREEN, 32)
-    ##pygame.display.toggle_fullscreen()
+    winSurface = setupDisplay(fullscreen)
+    """winSurface is the 640x350 game canvas returned by setupDisplay(). Everything is drawn on it, and it shows up
+    on the screen every time updateScreen() is called."""
+
     pygame.display.set_caption('Gorillas.py')
 
     showStartScreen(winSurface)
 
+    settings = None # the answers from the settings screen, kept so "play again" can reuse them
     while True:
         # start a new game
-        p1name, p2name, winPoints, gravity, nextScreen = showSettingsScreen(winSurface)
-        if nextScreen == 'v':
+        if settings is None:
+            settings = showSettingsScreen(winSurface)
+            showIntro = settings[-1] == 'v'
+        else:
+            showIntro = False # playing again with the same settings goes straight to the game
+        p1name, p2name, winPoints, gravity, difficulty, computerLevel, nextScreen = settings
+
+        # Against the computer, a coin toss decides which side it plays on, for the whole game. Each game gets its
+        # own toss, also when playing again. computerSide is 1 (left) or 2 (right), or None when two people play.
+        computerSide = None
+        if computerLevel is not None:
+            computerSide = random.choice([1, 2])
+            if computerSide == 1:
+                p1name, p2name = p2name, p1name # the computer's name goes on the left
+
+        if showIntro:
             showIntroScreen(winSurface, p1name, p2name)
 
         # Reset the score and make it the first player's turn.
@@ -1026,27 +1592,34 @@ def main():
         while p1score < winPoints and p2score < winPoints:
             if newRound:
                 # At the start of a new round, make a new city scape, place the gorillas, and get the wind speed.
-                skylineSurf, buildCoords = makeCityScape() # Note that the city skyline goes on skylineSurf, not winSurface.
-                gorPos = placeGorillas(buildCoords)
-                wind = getWind()
+                skylineSurf, gorPos = makeRound() # Note that the city skyline goes on skylineSurf, not winSurface.
+                wind = getWind(difficulty)
+                if computerSide is not None:
+                    computerMemory = newComputerRound(computerLevel) # full-size aim error, no wind remembered
                 newRound = False
 
             # Do all the drawing.
             winSurface.blit(skylineSurf, (0,0))
             drawGorilla(winSurface, gorPos[0][0], gorPos[0][1], 0)
             drawGorilla(winSurface, gorPos[1][0], gorPos[1][1], 0)
-            drawWind(winSurface, wind)
+            drawWind(winSurface, wind, difficulty)
             drawSun(winSurface)
             displayScore(winSurface, p1score, p2score)
 
-            pygame.display.update()
+            updateScreen()
 
-            angle, velocity = getShot(winSurface, p1name, p2name, turn)
+            if turn == computerSide:
+                shot = computerShot(computerMemory, computerLevel, turn, wind, gravity, gorPos[0], gorPos[1], skylineSurf)
+                angle, velocity = getShot(winSurface, p1name, p2name, turn, shot, difficulty, computerLevel)
+            else:
+                angle, velocity = getShot(winSurface, p1name, p2name, turn, None, difficulty, computerLevel)
             if turn == 1:
                 gorx, gory = gorPos[0][0], gorPos[0][1]
             elif turn == 2:
                 gorx, gory = gorPos[1][0], gorPos[1][1]
-            result = plotShot(winSurface, skylineSurf, angle, velocity, turn, wind, 9.8, gorPos[0], gorPos[1])
+            result = plotShot(winSurface, skylineSurf, angle, velocity, turn, wind, gravity, gorPos[0], gorPos[1], difficulty, computerLevel)
+            if turn == computerSide and result != ('gorilla2' if turn == 1 else 'gorilla1'):
+                computerMissed(computerMemory, computerLevel) # it aims a little better next time this round
 
             if result == 'gorilla1':
                 victoryDance(winSurface, gorPos[1][0], gorPos[1][1])
@@ -1057,13 +1630,19 @@ def main():
                 p1score += 1
                 newRound = True
 
+            if not newRound:
+                # The round goes on, so the wind may change before the next throw (a new round gets a new wind).
+                wind = changeWind(wind, difficulty)
+
             if turn == 1:
                 turn = 2
             else:
                 turn = 1
 
-        showGameOverScreen(winSurface, p1name, p1score, p2name, p2score)
+        if not showGameOverScreen(winSurface, p1name, p1score, p2name, p2score):
+            settings = None # the player chose S, so ask the settings again
 
 if __name__ == '__main__':
-    main()
+    args = parse_args()
+    main(fullscreen=args.fullscreen, mute=args.mute)
 
