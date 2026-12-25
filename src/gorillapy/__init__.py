@@ -846,68 +846,116 @@ def drawStars(screenSurf, vertAdj, horAdj):
 
 
 
-def askSetting(prompt, screenSurf, y, default, maxlen, allowed=None):
-    """Shows one question of the settings screen and returns the answer, or default if the player just presses
-    Enter. Esc asks the question again."""
-    answer = None
-    while answer is None:
-        answer = inputMode(prompt, screenSurf, SCR_WIDTH / 2 - 155, y, GRAY_COLOR, BLACK_COLOR, maxlen=maxlen, allowed=allowed, pos='left', cursorBlink=True)
-    if answer == '':
-        return default
-    return answer
+SETTINGS_TOP = 56               # the y position of the first setting's row
+SETTINGS_LINE_SPACING = 24      # pixels between rows
+SETTINGS_COLUMN = SCR_WIDTH // 2 - 20 # labels end just left of this x, answers start just right of it
+SETTINGS_HELP_TOP = 280         # the help area at the bottom: a line, then up to two lines of help
+SETTINGS_TITLE = 'P  y  t  h  o  n     G  O  R  I  L  L  A  S'
+HIGHLIGHT_COLOR = SUN_COLOR     # the label of the question being asked
+"""The settings screen is laid out in two columns: each setting's name on the left, right-aligned, and its answer on
+the right. The question being asked has a yellow label, and the help area at the bottom shows its choices and what
+pressing Enter gives. Answers are shown in words (Hard, not 3) once they are given."""
 
-def askLevel(prompt, levels, default, screenSurf, y):
-    """Asks for a level from a table like DIFFICULTIES or COMPUTER_LEVELS, with a legend of the level names on the
-    line below. The legend is drawn first, so the player can read it while choosing. Returns the level number."""
-    legend = '   '.join(str(level) + ' = ' + levels[level]['name'] for level in sorted(levels))
-    drawText(legend, screenSurf, SCR_WIDTH / 2 - 10, y + SETTINGS_LINE_SPACING, GRAY_COLOR, BLACK_COLOR, pos='center')
+def drawSettingsHelp(screenSurf, lines):
+    """Replaces the help area at the bottom of the settings screen with lines (one or two strings)."""
+    pygame.draw.rect(screenSurf, BLACK_COLOR, (0, SETTINGS_HELP_TOP, SCR_WIDTH, SCR_HEIGHT - SETTINGS_HELP_TOP))
+    pygame.draw.line(screenSurf, GRAY_COLOR, (60, SETTINGS_HELP_TOP + 4), (SCR_WIDTH - 60, SETTINGS_HELP_TOP + 4))
+    for i, line in enumerate(lines):
+        drawText(line, screenSurf, SCR_WIDTH / 2, SETTINGS_HELP_TOP + 14 + i * 20, GRAY_COLOR, BLACK_COLOR, pos='center')
+
+def drawSettingsRow(screenSurf, row, label, answer, labelColor):
+    """Draws one row of the settings screen: label right-aligned in labelColor, then answer (if any) in white. The
+    row's old answer is erased first."""
+    y = SETTINGS_TOP + row * SETTINGS_LINE_SPACING
+    pygame.draw.rect(screenSurf, BLACK_COLOR, (0, y, SCR_WIDTH, SETTINGS_LINE_SPACING))
+    text = label + ':'
+    drawText(text, screenSurf, SETTINGS_COLUMN - 10 - GAME_FONT.size(text)[0], y, labelColor, BLACK_COLOR)
+    if answer:
+        drawText(answer, screenSurf, SETTINGS_COLUMN + 10, y, WHITE_COLOR, BLACK_COLOR)
+
+def askSetting(screenSurf, row, label, default, maxlen, allowed=None, help=(), isValid=None):
+    """Asks one setting on its row and returns the answer, or default if the player just presses Enter. help is
+    shown at the bottom while the question is asked. Esc starts the answer again, and so does an answer that
+    isValid() rejects (with a beep)."""
+    y = SETTINGS_TOP + row * SETTINGS_LINE_SPACING
+    drawSettingsHelp(screenSurf, help)
+    while True:
+        drawSettingsRow(screenSurf, row, label, '', HIGHLIGHT_COLOR)
+        answer = inputMode('', screenSurf, SETTINGS_COLUMN + 10, y, WHITE_COLOR, BLACK_COLOR, maxlen=maxlen, allowed=allowed, cursorBlink=True)
+        if answer is None:
+            continue # Esc: start this answer again
+        if answer == '':
+            answer = default
+        if isValid is None or isValid(answer):
+            return answer
+        SPEAKER.beep()
+
+def askLevel(screenSurf, row, label, levels, default):
+    """Asks for a level from a table like DIFFICULTIES or COMPUTER_LEVELS, typed as its number, and shows its name
+    once it's chosen. Returns the level number."""
+    choices = '   '.join(str(level) + ' = ' + levels[level]['name'] for level in sorted(levels))
     allowedLevels = ''.join(str(level) for level in levels)
-    return int(askSetting(prompt % (len(levels), default), screenSurf, y, default, 1, allowedLevels))
+    level = int(askSetting(screenSurf, row, label, str(default), 1, allowedLevels,
+                           help=(choices, 'Enter = ' + levels[default]['name'])))
+    drawSettingsRow(screenSurf, row, label, levels[level]['name'], GRAY_COLOR)
+    return level
 
-SETTINGS_LINE_SPACING = 24
-"""The settings screen has up to 13 lines, so they are 24 pixels apart to fit on the 350 pixel high screen."""
+def isNumber(text):
+    """True if text is a number such as 9.8 (typing just a dot isn't)."""
+    try:
+        float(text)
+        return True
+    except ValueError:
+        return False
 
 def showSettingsScreen(screenSurf):
     """This is the screen that lets the user type in their name and settings for the game. Returns the two names,
     the points to play to, the gravity, the wind difficulty, the computer's level (None when two people play, and
     then the second name is the computer's) and the key pressed at the end: 'v' or 'p'."""
     screenSurf.fill(BLACK_COLOR)
-    y = 20 # each question goes on the next line down
-
-    opponent = askSetting("Play against: 1 = Human, 2 = Computer (Default = 1)?  ", screenSurf, y, '1', 1, '12')
-    y += SETTINGS_LINE_SPACING
+    drawText(SETTINGS_TITLE, screenSurf, SCR_WIDTH / 2, 16, WHITE_COLOR, BLACK_COLOR, pos='center')
+    row = 0 # each setting goes on the next row down
     computerLevel = None
 
+    opponent = askSetting(screenSurf, row, 'Opponent', '1', 1, '12', help=('1 = Human   2 = Computer', 'Enter = Human'))
+    drawSettingsRow(screenSurf, row, 'Opponent', 'Human' if opponent == '1' else 'Computer', GRAY_COLOR)
+    row += 1
+
     if opponent == '1':
-        p1name = askSetting("Name of Player 1 (Default = 'Player 1'):  ", screenSurf, y, 'Player 1', 10)
-        y += SETTINGS_LINE_SPACING
-        p2name = askSetting("Name of Player 2 (Default = 'Player 2'):  ", screenSurf, y, 'Player 2', 10)
-        y += SETTINGS_LINE_SPACING
+        nameLabels = (("Player 1's name", 'Player 1'), ("Player 2's name", 'Player 2'))
     else:
-        p1name = askSetting("Your name (Default = 'Player 1'):  ", screenSurf, y, 'Player 1', 10)
-        y += SETTINGS_LINE_SPACING
-        p2name = askSetting("Computer's name (Default = '%s'):  " % COMPUTER_DEFAULT_NAME, screenSurf, y, COMPUTER_DEFAULT_NAME, 10)
-        y += SETTINGS_LINE_SPACING
-        computerLevel = askLevel("Computer level (1-%d, Default = %d)?  ", COMPUTER_LEVELS, DEFAULT_COMPUTER_LEVEL, screenSurf, y)
-        y += SETTINGS_LINE_SPACING * 2 # the question and its legend
+        nameLabels = (('Your name', 'Player 1'), ("Computer's name", COMPUTER_DEFAULT_NAME))
+    names = []
+    for label, default in nameLabels:
+        name = askSetting(screenSurf, row, label, default, 10, help=('Up to 10 characters', 'Enter = ' + default))
+        drawSettingsRow(screenSurf, row, label, name, GRAY_COLOR)
+        names.append(name)
+        row += 1
+    p1name, p2name = names
 
-    difficulty = askLevel("Wind (1-%d, Default = %d)?  ", DIFFICULTIES, DEFAULT_DIFFICULTY, screenSurf, y)
-    y += SETTINGS_LINE_SPACING * 2
+    if opponent != '1':
+        computerLevel = askLevel(screenSurf, row, 'Computer level', COMPUTER_LEVELS, DEFAULT_COMPUTER_LEVEL)
+        row += 1
 
-    points = int(askSetting("Play to how many total points (Default = 3)?  ", screenSurf, y, '3', 6, '0123456789'))
-    y += SETTINGS_LINE_SPACING
+    difficulty = askLevel(screenSurf, row, 'Wind', DIFFICULTIES, DEFAULT_DIFFICULTY)
+    row += 1
 
-    gravity = float(askSetting("Gravity in Meters/Sec (Earth = 9.8)?  ", screenSurf, y, '9.8', 6, '0123456789.'))
-    y += SETTINGS_LINE_SPACING
+    points = int(askSetting(screenSurf, row, 'Points to win', '3', 6, '0123456789',
+                            help=('How many points win the game', 'Enter = 3'), isValid=lambda text: int(text) > 0))
+    drawSettingsRow(screenSurf, row, 'Points to win', str(points), GRAY_COLOR)
+    row += 1
 
-    drawText('--------------', screenSurf, SCR_WIDTH / 2 -10, y, GRAY_COLOR, BLACK_COLOR, pos='center')
-    drawText('V = View Intro', screenSurf, SCR_WIDTH / 2 -10, y + SETTINGS_LINE_SPACING, GRAY_COLOR, BLACK_COLOR, pos='center')
-    drawText('P = Play Game', screenSurf, SCR_WIDTH / 2 -10, y + SETTINGS_LINE_SPACING * 2, GRAY_COLOR, BLACK_COLOR, pos='center')
-    drawText('Your Choice?', screenSurf, SCR_WIDTH / 2 -10, y + SETTINGS_LINE_SPACING * 3, GRAY_COLOR, BLACK_COLOR, pos='center')
+    gravityText = askSetting(screenSurf, row, 'Gravity', '9.8', 6, '0123456789.',
+                             help=('Earth = 9.8   Mars = 3.7   Moon = 1.6', 'Enter = 9.8'),
+                             isValid=lambda text: isNumber(text) and float(text) > 0)
+    gravity = float(gravityText)
+    drawSettingsRow(screenSurf, row, 'Gravity', gravityText, GRAY_COLOR)
+
+    drawSettingsHelp(screenSurf, ('P = Play          V = View intro',))
     updateScreen()
 
     key = waitForPlayerToPressKey()
-    while chr(key) != 'v' and chr(key) != 'p':
+    while key not in (K_p, K_v):
         key = waitForPlayerToPressKey()
 
     return p1name, p2name, points, gravity, difficulty, computerLevel, chr(key)

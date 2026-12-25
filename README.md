@@ -28,14 +28,14 @@ It needs Python 3, pygame and numpy (`pip install -e .` installs them). Note tha
 
 ## Playing
 
-The settings screen asks:
+The settings screen asks one question at a time, with the choices for the current question at the bottom (press Enter to take the default):
 
-- **Play against:** another person or the computer. Against the computer, a coin toss decides which side it plays on.
+- **Opponent:** another person or the computer. Against the computer, a coin toss decides which side it plays on.
 - **Names:** the computer is called PC-Kong unless you give it another name.
 - **Computer level:** Easy, Medium or Hard.
 - **Wind:** No wind, Steady (the same wind for the whole round), Gusty (it changes a little between throws) or Stormy (it can change a lot). The wind arrow and its strength are shown at the bottom of the screen.
-- **Points:** how many points win the game.
-- **Gravity:** 9.8 is Earth's.
+- **Points to win:** how many points win the game.
+- **Gravity:** 9.8 is Earth's, 3.7 is Mars's and 1.6 is the Moon's.
 
 On your turn, type an angle and a velocity, each followed by Enter. Angles are measured from your own side, so both players aim the same way. The computer level and the wind level are shown at the top of the screen.
 
