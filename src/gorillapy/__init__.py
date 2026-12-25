@@ -1690,7 +1690,12 @@ def main(fullscreen=False, mute=False):
         if not showGameOverScreen(winSurface, p1name, p1score, p2name, p2score):
             settings = None # the player chose S, so ask the settings again
 
-if __name__ == '__main__':
+def run():
+    """Starts the game with the options typed on the command line (-f for fullscreen, -m for no sound). The
+    gorillapy command and python -m gorillapy both start here."""
     args = parse_args()
     main(fullscreen=args.fullscreen, mute=args.mute)
+
+if __name__ == '__main__':
+    run()
 

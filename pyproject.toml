@@ -1,23 +1,29 @@
 [project]
 name = "GorillaPy"
-version = "1.0.0"
+version = "2.0.0"
 authors = [
     {name="Al Sweigart", email="al@inventwithpython.com"},
 ]
-description = "The classic Gorilla.BAS game ported to Python and Pygame"
+maintainers = [
+    {name="cecanelo"},
+]
+description = "The classic GORILLA.BAS game in Python and Pygame, with a computer opponent, wind levels and sound"
 readme = "README.md"
-requires-python = ">=2.7"
+requires-python = ">=3.9"
 dependencies = ["pygame", "numpy"]
 classifiers = [
-    "Programming Language :: Python :: 2",
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",
 ]
 license-files = ["LICEN[CS]E*"]
 
 [project.urls]
-Homepage = "https://github.com/asweigart/gorillapy"
-Issues = "https://github.com/asweigart/gorillapy/issues"
+Homepage = "https://github.com/cecanelo/gorillapy"
+Issues = "https://github.com/cecanelo/gorillapy/issues"
+Original = "https://github.com/asweigart/gorillapy"
+
+[project.scripts]
+gorillapy = "gorillapy:run"
 
 
 [build-system]

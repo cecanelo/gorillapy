@@ -1,4 +1,3 @@
-from gorillapy import main, parse_args
+from gorillapy import run
 
-args = parse_args()
-main(fullscreen=args.fullscreen, mute=args.mute)
+run()

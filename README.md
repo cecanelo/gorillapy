@@ -24,12 +24,12 @@ git clone https://github.com/cecanelo/gorillapy.git
 cd gorillapy
 pip install -e .
 
-python -m gorillapy        # in a window
-python -m gorillapy -f     # fullscreen
-python -m gorillapy -m     # without sound
+gorillapy                  # in a window
+gorillapy -f               # fullscreen
+gorillapy -m               # without sound
 ```
 
-It needs Python 3, pygame and numpy (`pip install -e .` installs them). Note that `pip install gorillapy` installs the original version from PyPI, without the changes in this fork.
+`python -m gorillapy` works too, with the same options. It needs Python 3.9 or newer, pygame and numpy (`pip install -e .` installs them). Note that `pip install gorillapy` installs the original version from PyPI, without the changes in this fork.
 
 ## Playing
 
