@@ -95,13 +95,14 @@ showWindValue: whether the wind strength is shown as a number next to the wind a
 
 COMPUTER_DEFAULT_NAME = 'PC-Kong'
 COMPUTER_LEVELS = {
-    1: {'name': 'Easy',   'firstThrowHitRate': 0.10, 'aimError': 12.6, 'errorShrink': 0.86, 'windSetback': 0.05},
-    2: {'name': 'Medium', 'firstThrowHitRate': 0.20, 'aimError': 7.1,  'errorShrink': 0.80, 'windSetback': 0.08},
-    3: {'name': 'Hard',   'firstThrowHitRate': 0.40, 'aimError': 3.6,  'errorShrink': 0.55, 'windSetback': 0.30},
+    1: {'name': 'Easy',   'firstThrowHitRate': 0.10, 'aimError': 12.9, 'windAimPenalty': 0.6, 'errorShrink': 0.86, 'windSetback': 0.05},
+    2: {'name': 'Medium', 'firstThrowHitRate': 0.20, 'aimError': 7.3,  'windAimPenalty': 0.5, 'errorShrink': 0.80, 'windSetback': 0.08},
+    3: {'name': 'Hard',   'firstThrowHitRate': 0.40, 'aimError': 3.7,  'windAimPenalty': 0.4, 'errorShrink': 0.55, 'windSetback': 0.30},
 }
 DEFAULT_COMPUTER_LEVEL = 2
 COMPUTER_SHRINK_VARIATION = 0.15
 COMPUTER_MIN_AIM_ERROR = 0.5
+COMPUTER_FULL_PENALTY_WIND = max(d['windLimit'] for d in DIFFICULTIES.values())  # the strongest wind possible
 COMPUTER_TYPING_DELAY = 0.15
 COMPUTER_SEARCH = {'minAngle': 10, 'maxAngle': 85, 'angleStep': 3, 'minVelocity': 4, 'maxVelocity': 300, 'velocityStep': 4}
 """The computer player. Before each throw it secretly tries many throws with the game's own physics, and picks one
@@ -109,9 +110,14 @@ that would hit, in the middle of a group of hitting throws. Then it spoils its a
 
 aimError:               how big the error is. The angle is off by about this many degrees, and the velocity by about
                         this many percent (a bell curve, so most throws are close and a few are well off).
-firstThrowHitRate:      how often the level should hit with its first throw of a round. aimError is worked out from
-                        it: after changing a rate, run  python3 tools/calibrate_computer.py  and copy the aimError
-                        values it prints into the table above.
+firstThrowHitRate:      how often the level should hit with its first throw of a round when there is no wind.
+                        aimError is worked out from it: after changing a rate, run  python3 tools/calibrate_computer.py
+                        and copy the aimError values it prints into the table above.
+windAimPenalty:         how much a wind spoils the first throw of a round, when the computer has to guess how far the
+                        wind will push the banana. The first throw's error is aimError times (1 + windAimPenalty x the
+                        wind's strength / COMPUTER_FULL_PENALTY_WIND): with 0.5, the strongest wind makes the first
+                        error 50% bigger, and no wind changes nothing. After the first throw the computer has seen
+                        where its banana landed, so the penalty no longer applies.
 errorShrink:            how fast the level homes in: after each miss in a round, the error is multiplied by a random
                         number around this value, so the pace differs from round to round. Closer to 1 means it
                         learns more slowly. The error goes back to full size when a new round starts.
@@ -121,11 +127,12 @@ windSetback:            how much a change of wind sets the level back. Before ea
                         in Gusty and Stormy wind, so this makes those harder, even for the Hard computer.
 COMPUTER_SHRINK_VARIATION: how much the homing-in pace varies: each miss uses a shrink picked evenly between
                         errorShrink minus and plus this value.
-COMPUTER_MIN_AIM_ERROR: the error never gets smaller than this, so even Hard can always miss. It also never grows
-                        bigger than the level's aimError.
+COMPUTER_MIN_AIM_ERROR: the error never gets smaller than this, so even Hard can always miss. After the first throw
+                        it also never grows bigger than the level's aimError.
+COMPUTER_FULL_PENALTY_WIND: the wind strength that gives the full windAimPenalty: the strongest wind any wind level allows.
 
-errorShrink, windSetback and COMPUTER_SHRINK_VARIATION don't change the first throw, so changing them needs no new
-aimError. To see how they change the game, run  python3 tools/simulate_games.py --quick  (computer against
+windAimPenalty, errorShrink, windSetback and COMPUTER_SHRINK_VARIATION don't change the first throw with no wind,
+so changing them needs no new aimError. To see how they change the game, run  python3 tools/simulate_games.py --quick  (computer against
 computer, for every level and wind difficulty).
 COMPUTER_TYPING_DELAY:  the seconds between the computer's key presses as it types its angle and velocity.
 COMPUTER_SEARCH:        the angles (in degrees) and velocities the computer tries, and the steps between them. Smaller
@@ -1416,16 +1423,26 @@ def newComputerRound(level):
     return {'aimError': COMPUTER_LEVELS[level]['aimError'], 'lastWind': None}
 
 def computerShot(memory, level, playerNum, wind, gravity, gor1, gor2, skylineSurf):
-    """Returns the (angle, velocity) the computer throws, as a player would type it. If the wind changed since its
+    """Returns the (angle, velocity) the computer throws, as a player would type it. On the first throw of a round,
+    the wind makes its aim error bigger (see firstThrowAimError). On later throws, if the wind changed since its
     last throw, its aim error first grows by the level's windSetback for each unit of change (but never beyond the
     level's starting aimError). Then it finds its best throw for the current wind and adds its aim error."""
     settings = COMPUTER_LEVELS[level]
-    if memory['lastWind'] is not None:
+    if memory['lastWind'] is None:
+        aimError = firstThrowAimError(level, wind)
+    else:
         windChange = abs(wind - memory['lastWind'])
         memory['aimError'] = min(memory['aimError'] * (1 + settings['windSetback'] * windChange), settings['aimError'])
+        aimError = memory['aimError']
     memory['lastWind'] = wind
     bestShot = chooseComputerShot(playerNum, wind, gravity, gor1, gor2, skylineSurf)
-    return addAimError(bestShot[0], bestShot[1], memory['aimError'])
+    return addAimError(bestShot[0], bestShot[1], aimError)
+
+def firstThrowAimError(level, wind):
+    """The aim error of the computer's first throw in a round: the level's aimError, made bigger by the wind's
+    strength, as the computer has to guess how far the wind will push the banana."""
+    settings = COMPUTER_LEVELS[level]
+    return settings['aimError'] * (1 + settings['windAimPenalty'] * abs(wind) / float(COMPUTER_FULL_PENALTY_WIND))
 
 def computerMissed(memory, level):
     """After a miss, the aim error shrinks by a random amount around the level's errorShrink, staying between

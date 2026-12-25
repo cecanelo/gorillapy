@@ -6,6 +6,7 @@ Run it from the project folder:
     python3 tools/simulate_games.py            # 300 rounds for each combination
     python3 tools/simulate_games.py --quick    # 50 rounds, for a fast look while tuning
     python3 tools/simulate_games.py --rounds 1000 --matchup-winds all   # matchups in every wind level too
+    python3 tools/simulate_games.py --rounds 1000 --no-matchups --seed 1 2 3   # solo rounds only, three seeds
 
 Everything uses the game's own code (throws, craters, wind changes); only the animation pauses are skipped. Every
 combination replays the same skylines and starting winds (made from the seed), so differences between combinations
@@ -22,6 +23,10 @@ Two kinds of games are played:
 It saves one line per round in a CSV file and prints a summary, with the checks below. Next to the CSV it saves the
 settings that produced it (the computer levels, the wind levels and the run's options) in a JSON file with the same
 name plus _settings.json, so the results can always be traced back to their settings.
+
+Merging: if the CSV already exists, the new rounds are added to it, and the summary covers all of them. This only
+happens when the game's settings are the same as when the existing results were made, and none of the new seeds is
+already in the file; otherwise the script stops before playing anything. Use --replace to start the file over.
 """
 
 import argparse, csv, json, math, multiprocessing, os, random, sys, time
@@ -168,8 +173,8 @@ def summarise(rows, g, roundsPerCombination):
     print('\nCHECK 2: with the wind set to %s, each level needs at least %.0f%% more throws on average than with %s (same rounds compared)' % (
         g.DIFFICULTIES[HARD_WIND]['name'], (WIND_SLOWDOWN - 1) * 100, g.DIFFICULTIES[CALM_WIND]['name']))
     for level in levels:
-        calm = dict((r['round'], throwsCounted(r)) for r in solo.get((level, CALM_WIND), []) if r['outcome'] != 'hit itself')
-        hard = dict((r['round'], throwsCounted(r)) for r in solo.get((level, HARD_WIND), []) if r['outcome'] != 'hit itself')
+        calm = dict(((r['seed'], r['round']), throwsCounted(r)) for r in solo.get((level, CALM_WIND), []) if r['outcome'] != 'hit itself')
+        hard = dict(((r['seed'], r['round']), throwsCounted(r)) for r in solo.get((level, HARD_WIND), []) if r['outcome'] != 'hit itself')
         paired = [(calm[n], hard[n]) for n in sorted(set(calm) & set(hard))]
         if not paired:
             continue
@@ -209,31 +214,96 @@ def summariseMatchups(rows, g, wind):
             print('  %-6s vs %-6s: %s wins %3.0f%% (95%% range %.0f%% to %.0f%%)%s' % (
                 name(levelA), name(levelB), name(levelA), p, low, high, ', %d draws' % draws if draws else ''))
 
+CSV_FIELDS = ['kind', 'seed', 'round', 'windDifficulty', 'level', 'side', 'leftLevel', 'rightLevel', 'throws', 'outcome']
+
+def modelSettings(game):
+    """Everything that decides how the rounds play. Results can only be merged when all of it is the same. It goes
+    through JSON, as the settings file does, so it can be compared with a saved one."""
+    return json.loads(json.dumps({
+        'computerLevels': game.COMPUTER_LEVELS,
+        'computer': {'shrinkVariation': game.COMPUTER_SHRINK_VARIATION, 'minAimError': game.COMPUTER_MIN_AIM_ERROR,
+                     'fullPenaltyWind': getattr(game, 'COMPUTER_FULL_PENALTY_WIND', None), 'search': game.COMPUTER_SEARCH},
+        'windLevels': game.DIFFICULTIES,
+        'defaultWind': game.DEFAULT_DIFFICULTY,
+        'blockLineOfSight': game.BLOCK_LINE_OF_SIGHT,
+        'run': {'gravity': GRAVITY, 'maxSoloThrows': MAX_SOLO_THROWS, 'maxMatchThrows': MAX_MATCH_THROWS, 'matchups': MATCHUPS},
+    }))
+
+def loadExisting(csvFile, settingsFile, model, seeds):
+    """Reads the results already in csvFile, after checking that the new rounds can be added to them. Stops the
+    script, before anything is played, if they can't."""
+    def stop(message):
+        sys.exit('Not adding to %s: %s\nUse --replace to start the file over, or --csv to save somewhere else.' % (csvFile, message))
+    if not os.path.exists(settingsFile):
+        stop('its settings file %s is missing, so it is unknown which settings made it.' % settingsFile)
+    with open(settingsFile) as f:
+        oldSettings = json.load(f)
+    if 'runs' not in oldSettings:
+        stop('it was made by an older version of this script.')
+    changed = [key for key in model if oldSettings.get(key) != model[key]]
+    if changed:
+        stop('the game settings have changed since it was made (%s), so the results would mix two different games.' % ', '.join(changed))
+    repeated = sorted(set(seeds) & set(r['seed'] for r in oldSettings['runs']))
+    if repeated:
+        stop('it already has the rounds of seed(s) %s. Use other seeds.' % ', '.join(map(str, repeated)))
+    rows = []
+    with open(csvFile, newline='') as f:
+        for row in csv.DictReader(f):
+            row = dict((key, value) for key, value in row.items() if value != '')
+            for key in ('seed', 'round', 'windDifficulty', 'level', 'side', 'leftLevel', 'rightLevel', 'throws'):
+                if key in row:
+                    row[key] = int(float(row[key]))
+            rows.append(row)
+    return rows, oldSettings
+
 def main():
     parser = argparse.ArgumentParser(description='Play computer-against-computer games and summarise them.')
     parser.add_argument('--rounds', type=int, default=300, help='rounds for each combination (default 300)')
     parser.add_argument('--quick', action='store_true', help='50 rounds for each combination')
-    parser.add_argument('--seed', type=int, default=1, help='random seed, so a run can be repeated (default 1)')
+    parser.add_argument('--seed', type=int, nargs='+', default=[1],
+                        help='random seed, so a run can be repeated (default 1); give several, such as --seed 1 2 3, '
+                             'to play the rounds once for each')
     parser.add_argument('--workers', type=int, default=multiprocessing.cpu_count(), help='CPU cores to use (default: all)')
     parser.add_argument('--csv', default='simulation_results.csv', help='where to save one line per round')
     parser.add_argument('--matchup-winds', choices=['default', 'all'], default='default',
                         help='play the matchups only in the default wind level (default), or in all of them '
                              '(about twice as long in total)')
+    parser.add_argument('--no-matchups', action='store_true', help='play only the solo rounds (about a third of the time)')
+    parser.add_argument('--replace', action='store_true',
+                        help='overwrite the CSV if it exists, instead of adding the new rounds to it')
     args = parser.parse_args()
+    if args.no_matchups and args.matchup_winds == 'all':
+        parser.error('--no-matchups and --matchup-winds all contradict each other')
+    seeds = sorted(set(args.seed))
     rounds = 50 if args.quick else args.rounds
 
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src'))
     import gorillapy as game
 
-    matchupWinds = sorted(game.DIFFICULTIES) if args.matchup_winds == 'all' else [game.DEFAULT_DIFFICULTY]
+    if args.no_matchups:
+        matchupWinds = []
+    elif args.matchup_winds == 'all':
+        matchupWinds = sorted(game.DIFFICULTIES)
+    else:
+        matchupWinds = [game.DEFAULT_DIFFICULTY]
+
+    settingsFile = os.path.splitext(args.csv)[0] + '_settings.json'
+    model = modelSettings(game)
+    oldRows, oldSettings = [], None
+    if os.path.exists(args.csv) and not args.replace:
+        oldRows, oldSettings = loadExisting(args.csv, settingsFile, model, seeds)
+        print('Adding to %s, which has %d rounds from seed(s) %s.' % (
+            args.csv, len(oldRows), ', '.join(str(r['seed']) for r in oldSettings['runs'])))
+
     tasks = []
-    for roundNumber in range(rounds):
-        for level in sorted(game.COMPUTER_LEVELS):
-            for windDifficulty in sorted(game.DIFFICULTIES):
-                tasks.append(('solo', args.seed, roundNumber, level, windDifficulty))
-        for windDifficulty in matchupWinds:
-            for levelA, levelB in MATCHUPS:
-                tasks.append(('match', args.seed, roundNumber, levelA, levelB, windDifficulty))
+    for seed in seeds:
+        for roundNumber in range(rounds):
+            for level in sorted(game.COMPUTER_LEVELS):
+                for windDifficulty in sorted(game.DIFFICULTIES):
+                    tasks.append(('solo', seed, roundNumber, level, windDifficulty))
+            for windDifficulty in matchupWinds:
+                for levelA, levelB in MATCHUPS:
+                    tasks.append(('match', seed, roundNumber, levelA, levelB, windDifficulty))
 
     print('Playing %d rounds on %d CPU cores...' % (len(tasks), args.workers))
     sys.stdout.flush()
@@ -247,34 +317,26 @@ def main():
             progress.update(len(rows))
     progress.finish()
 
-    fields = ['kind', 'seed', 'round', 'windDifficulty', 'level', 'side', 'leftLevel', 'rightLevel', 'throws', 'outcome']
-    rows.sort(key=lambda r: (r['kind'], r.get('level', 0), r['windDifficulty'], r['round']))
+    newRuns = [{'seed': seed, 'rounds': rounds, 'matchupWinds': matchupWinds, 'finished': time.strftime('%Y-%m-%d %H:%M:%S'),
+                'secondsTaken': round((time.time() - start) / len(seeds))} for seed in seeds]
+    rows = oldRows + rows
+    rows.sort(key=lambda r: (r['kind'], r.get('level', 0), r['windDifficulty'], r['seed'], r['round']))
     with open(args.csv, 'w', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=fields)
+        writer = csv.DictWriter(f, fieldnames=CSV_FIELDS)
         writer.writeheader()
         writer.writerows(rows)
-    print('Saved every round to %s (%.0f s in total)' % (args.csv, time.time() - start))
+    print('Saved every round to %s (%.0f s in total, %d rounds in the file)' % (args.csv, time.time() - start, len(rows)))
 
-    settingsFile = os.path.splitext(args.csv)[0] + '_settings.json'
-    settings = {
-        'finished': time.strftime('%Y-%m-%d %H:%M:%S'),
-        'secondsTaken': round(time.time() - start),
-        'run': {'rounds': rounds, 'seed': args.seed, 'matchupWinds': matchupWinds, 'gravity': GRAVITY,
-                'maxSoloThrows': MAX_SOLO_THROWS, 'maxMatchThrows': MAX_MATCH_THROWS, 'matchups': MATCHUPS},
-        'checks': {'targetThrows': TARGET_THROWS, 'targetShare': TARGET_SHARE, 'calmWind': CALM_WIND,
-                   'hardWind': HARD_WIND, 'windSlowdown': WIND_SLOWDOWN},
-        'computerLevels': game.COMPUTER_LEVELS,
-        'computer': {'shrinkVariation': game.COMPUTER_SHRINK_VARIATION, 'minAimError': game.COMPUTER_MIN_AIM_ERROR,
-                     'search': game.COMPUTER_SEARCH},
-        'windLevels': game.DIFFICULTIES,
-        'defaultWind': game.DEFAULT_DIFFICULTY,
-        'blockLineOfSight': game.BLOCK_LINE_OF_SIGHT,
-    }
+    settings = dict(model)
+    settings['runs'] = (oldSettings['runs'] if oldSettings else []) + newRuns
+    settings['checks'] = {'targetThrows': TARGET_THROWS, 'targetShare': TARGET_SHARE, 'calmWind': CALM_WIND,
+                          'hardWind': HARD_WIND, 'windSlowdown': WIND_SLOWDOWN}
     with open(settingsFile, 'w') as f:
         json.dump(settings, f, indent=2)
-    print('Saved the settings of this run to %s' % settingsFile)
+    print('Saved the settings of these results to %s' % settingsFile)
 
-    summarise(rows, game, rounds)
+    soloRounds = len(set((r['seed'], r['round']) for r in rows if r['kind'] == 'solo'))
+    summarise(rows, game, soloRounds)
 
 if __name__ == '__main__':
     main()

@@ -63,7 +63,7 @@ The settings are at the top of [src/gorillapy/__init__.py](src/gorillapy/__init_
 | Setting | What it controls |
 |---|---|
 | `DIFFICULTIES` | The wind levels: starting strength, how much the wind changes between throws, its limit, and whether its strength is shown. |
-| `COMPUTER_LEVELS` | The computer levels: first-throw accuracy (`firstThrowHitRate`, `aimError`), homing-in speed (`errorShrink`) and how much wind changes set it back (`windSetback`). |
+| `COMPUTER_LEVELS` | The computer levels: first-throw accuracy with no wind (`firstThrowHitRate`, `aimError`), how much a wind spoils the first throw (`windAimPenalty`), homing-in speed (`errorShrink`) and how much wind changes set it back (`windSetback`). |
 | `COMPUTER_DEFAULT_NAME`, `COMPUTER_TYPING_DELAY` | The computer's name and how fast it types. |
 | `SHOW_SHOT_VALUES` | Whether the typed angle and velocity stay on screen during the throw. |
 | `BLOCK_LINE_OF_SIGHT` | Whether skylines with a clear line between the gorillas are redrawn. |
@@ -77,10 +77,10 @@ Run these from the project folder. They play without a window or sound and show 
 python3 tools/calibrate_computer.py              # works out aimError from each level's firstThrowHitRate
 python3 tools/simulate_games.py --quick          # computer-vs-computer games, 50 rounds per combination
 python3 tools/simulate_games.py                  # 300 rounds per combination
-python3 tools/simulate_games.py --rounds 1000 --matchup-winds all --csv notebooks/simulation_results.csv
+python3 tools/simulate_games.py --rounds 1000 --no-matchups --seed 1 2 3 --csv notebooks/simulation_results.csv
 ```
 
-`calibrate_computer.py` prints lines to copy into `COMPUTER_LEVELS`. `simulate_games.py` plays every combination of computer level and wind level on the same skylines, saves one line per round to a CSV file (with the settings used in a matching `_settings.json` file), and prints a summary: how many throws each level needs, whether the levels meet their targets, and win rates between levels. The [notebooks](notebooks) folder holds the results of a 1,000-round run.
+`calibrate_computer.py` prints lines to copy into `COMPUTER_LEVELS`. `simulate_games.py` plays every combination of computer level and wind level on the same skylines, saves one line per round to a CSV file (with the settings used in a matching `_settings.json` file), and prints a summary: how many throws each level needs, whether the levels meet their targets, and win rates between levels (leave them out with `--no-matchups`). If the CSV file already exists, new seeds are added to it, as long as the game's settings haven't changed; `--replace` starts it over. The [notebooks](notebooks) folder holds the simulation results.
 
 The screenshots above are made by `python3 tools/make_screenshots.py`, which plays a set-up game without a window; run it again after changing the screens.
 

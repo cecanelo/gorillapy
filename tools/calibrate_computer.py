@@ -4,8 +4,9 @@ Run it from the project folder:
 
     python3 tools/calibrate_computer.py
 
-It plays many first throws of a round in secret (nothing is drawn or heard): random skylines, random wind from the
-default wind difficulty, Earth gravity, and the computer on a random side. For each level it finds the aimError that
+It plays many first throws of a round in secret (nothing is drawn or heard): random skylines, no wind, Earth gravity,
+and the computer on a random side. firstThrowHitRate is the hit rate with no wind; windAimPenalty decides how much
+a wind lowers it. For each level it finds the aimError that
 makes the computer hit with about the wanted share of its first throws, then prints lines to copy into the
 COMPUTER_LEVELS table in src/gorillapy/__init__.py.
 
@@ -36,7 +37,7 @@ def makeRounds(count, samples):
     progress.update(0, force=True)
     for i in range(count):
         skylineSurf, (gor1, gor2) = g.makeRound() # the game's own skylines, so the same rules apply
-        wind = g.getWind(g.DEFAULT_DIFFICULTY)
+        wind = 0 # firstThrowHitRate is measured with no wind
         side = random.choice([1, 2])
         best = g.chooseComputerShot(side, wind, GRAVITY, gor1, gor2, skylineSurf)
         chances = [(random.gauss(0, 1), random.gauss(0, 1)) for sample in range(samples)]
@@ -102,8 +103,9 @@ def main():
         progress.update((levelIndex + 1) * SEARCH_STEPS)
         results.append('%-7s aimError %4.1f -> hits with %.0f%% of first throws (wanted %.0f%%)' % (
             settings['name'], aimError, firstThrowHitRate(rounds, aimError) * 100, target * 100))
-        lines.append("    %d: {'name': %-9s 'firstThrowHitRate': %.2f, 'aimError': %-5s 'errorShrink': %g, 'windSetback': %g}," % (
-            level, repr(settings['name']) + ',', target, '%.1f,' % aimError, settings['errorShrink'], settings['windSetback']))
+        lines.append("    %d: {'name': %-9s 'firstThrowHitRate': %.2f, 'aimError': %-5s 'windAimPenalty': %g, 'errorShrink': %g, 'windSetback': %g}," % (
+            level, repr(settings['name']) + ',', target, '%.1f,' % aimError, settings['windAimPenalty'],
+            settings['errorShrink'], settings['windSetback']))
 
     progress.finish()
     print()
