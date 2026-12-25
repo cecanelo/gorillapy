@@ -5,7 +5,7 @@ authors = [
     {name="Al Sweigart", email="al@inventwithpython.com"},
 ]
 maintainers = [
-    {name="cecanelo"},
+    {name="cecanelo", email="carlos.e.canelo@gmail.com"},
 ]
 description = "The classic GORILLA.BAS game in Python and Pygame, with a computer opponent, wind levels and sound"
 readme = "README.md"
