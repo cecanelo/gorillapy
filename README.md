@@ -8,6 +8,10 @@ From [Wikipedia](https://en.wikipedia.org/wiki/Gorillas_(video_game)):
 
 This repository is a fork of [Al Sweigart's gorillapy](https://github.com/asweigart/gorillapy). It adds a computer opponent, wind levels, sound, sharp fullscreen and tools for tuning the computer player.
 
+![The settings screen, set up for a game against the computer on Hard with Stormy wind](screenshots/settings.png)
+
+![PC-Kong's banana in mid-flight, with the computer level and wind level at the top and the wind arrow at the bottom](screenshots/gameplay.png)
+
 ## Running it
 
 ```
@@ -72,6 +76,8 @@ python3 tools/simulate_games.py --rounds 1000 --matchup-winds all --csv notebook
 ```
 
 `calibrate_computer.py` prints lines to copy into `COMPUTER_LEVELS`. `simulate_games.py` plays every combination of computer level and wind level on the same skylines, saves one line per round to a CSV file (with the settings used in a matching `_settings.json` file), and prints a summary: how many throws each level needs, whether the levels meet their targets, and win rates between levels. The [notebooks](notebooks) folder holds the results of a 1,000-round run.
+
+The screenshots above are made by `python3 tools/make_screenshots.py`, which plays a set-up game without a window; run it again after changing the screens.
 
 ## Original QBasic source code
 
