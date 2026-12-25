@@ -1,12 +1,17 @@
 # gorillapy
 
-Gorilla.py is a Python &amp; Pygame remake of the classic QBasic game, GORILLA.BAS. Note that the name of the game is Gorillas but the filename was GORILLA.BAS. This Python version plays the original's PC speaker sounds (run it with `--mute` to turn them off).
+Gorilla.py is a Python &amp; Pygame remake of the classic QBasic game, GORILLA.BAS. This Python version plays the original's PC speaker sounds (run it with `--mute` to turn them off).
 
 From [Wikipedia](https://en.wikipedia.org/wiki/Gorillas_(video_game)):
 
     Gorillas, also known under the source code's file name GORILLA.BAS, is a video game first distributed with MS-DOS 5 and published in 1990 by Microsoft. It is a turn-based artillery game. With allusions to King Kong, the game consists of two gorillas throwing explosive bananas at each other above a city skyline. The players can adjust the angle and velocity of each throw. 
 
-This repository is a fork of [Al Sweigart's gorillapy](https://github.com/asweigart/gorillapy). It adds a computer opponent, wind levels, sound, sharp fullscreen and tools for tuning the computer player.
+This repository is a fork of [Al Sweigart's gorillapy](https://github.com/asweigart/gorillapy). It adds:
+- a computer opponent
+- wind levels
+- sound
+- fullscreen 
+- tools for tuning the computer player.
 
 ![The settings screen, set up for a game against the computer on Hard with Stormy wind](screenshots/settings.png)
 
