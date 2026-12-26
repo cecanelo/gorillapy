@@ -4,7 +4,9 @@ Commons-licensed book "Invent Your Own Computer Games with Python", which is ava
 
         http://inventwithpython.com
 
-Feel free to email the author with any programming questions at al@inventwithpython.com
+This is a modified version of his program, with a computer opponent, wind levels, sound and more. It comes from
+https://github.com/cecanelo/gorillapy, so please ask questions about it and report problems there, not to Al Sweigart.
+His original version is at https://github.com/asweigart/gorillapy
 
 This program seeks to replicate gorillas.bas, a Qbasic program that was popular in the 1990s. By reading
 through the comments, you can learn how a simple Python game with the Pygame engine is put together.
@@ -506,6 +508,10 @@ def getModCase(s, mod):
     else:
         return s
 
+NUMBER_PAD = {K_KP0: '0', K_KP1: '1', K_KP2: '2', K_KP3: '3', K_KP4: '4', K_KP5: '5', K_KP6: '6', K_KP7: '7',
+              K_KP8: '8', K_KP9: '9', K_KP_PERIOD: '.'}
+"""What the number pad's keys type. They do so even when NumLock is off (the original game turned NumLock on)."""
+
 def inputMode(prompt, screenSurf, x, y, fgcol, bgcol, maxlen=12, allowed=None, pos='left', cursor='_', cursorBlink=False):
     """Takes control of the program when called. This function displays a prompt on the screen (the "prompt" string)
     parameter) on the screenSurf surface at the x, y coordinates. The text is in the fgcol color with a bgcol color
@@ -542,7 +548,7 @@ def inputMode(prompt, screenSurf, x, y, fgcol, bgcol, maxlen=12, allowed=None, p
             elif event.type == KEYUP:
                 if event.key == K_ESCAPE:
                     return None
-                elif event.key == K_RETURN:
+                elif event.key in (K_RETURN, K_KP_ENTER):
                     done = True
                     if cursorShow:
                         cursorShow = '   '
@@ -551,12 +557,16 @@ def inputMode(prompt, screenSurf, x, y, fgcol, bgcol, maxlen=12, allowed=None, p
                         drawText(prompt + inputText + cursorShow, screenSurf, textrect.left, textrect.top, bgcol, bgcol, 'left')
                         inputText = inputText[:-1]
                 else:
-                    if event.key < 32 or event.key >= 127:
+                    if event.key in NUMBER_PAD:
+                        character = NUMBER_PAD[event.key]
+                    elif 32 <= event.key < 127:
+                        character = chr(event.key)
+                    else:
                         continue # keys that don't type a character, such as Shift or the arrows, are ignored
-                    if len(inputText) >= maxlen or (allowed is not None and chr(event.key) not in allowed):
+                    if len(inputText) >= maxlen or (allowed is not None and character not in allowed):
                         SPEAKER.beep() # the key can't be typed here, so beep like the original game did
                         continue
-                    inputText += getModCase(chr(event.key), event.mod)
+                    inputText += getModCase(character, event.mod)
 
         textrect = drawText(prompt + cursorShow, screenSurf, x, y, fgcol, bgcol, pos)
         drawText(prompt + inputText + cursorShow, screenSurf, textrect.left, textrect.top, fgcol, bgcol, 'left')
@@ -680,6 +690,10 @@ def makeCityScape():
         # Get the new building's height
         buildHeight = random.randint(heightInc, randomHeightDiff) + newHeight
 
+        # Check if the height is too low.
+        if buildHeight < heightInc:
+            buildHeight = heightInc
+
         # Check if the height is too high.
         if bottomLine - buildHeight <= gHeight:
             buildHeight = gHeight
@@ -762,6 +776,13 @@ def makeRound():
         gorPos = placeGorillas(buildCoords)
         if not BLOCK_LINE_OF_SIGHT or not hasLineOfSight(skylineSurf, gorPos[0], gorPos[1]):
             return skylineSurf, gorPos
+
+def dropKeys():
+    """Throws away the keys pressed so far, so they don't end up in a player's next answer. Quits if Esc was one of
+    them or the window was closed."""
+    for event in pygame.event.get():
+        if event.type == QUIT or (event.type == KEYUP and event.key == K_ESCAPE):
+            terminate()
 
 def waitForPlayerToPressKey():
     """Calling this function will pause the program until the user presses a key. The key is returned."""
@@ -1064,6 +1085,7 @@ def getShot(screenSurf, p1name, p2name, playerNum, computerShot=None, difficulty
     else:
         x = 538
 
+    dropKeys() # keys pressed before the question appeared don't count, as in the original game
     if computerShot is not None:
         angleText, velocityText = str(computerShot[0]), str(computerShot[1])
         computerTypes('Angle:  ', angleText, screenSurf, x, 18)
@@ -1317,6 +1339,7 @@ def plotShot(screenSurf, skylineSurf, angle, velocity, playerNum, wind, gravity,
 
         screenSurf.blit(bananaSurfs[bananaShape], (bananaRect.topleft))
         updateScreen()
+        dropKeys() # the player can quit while the banana flies
         time.sleep(0.02)
 
         # Erase the banana. Just after the throw it can overlap a gorilla or a building, so put back what was there.
@@ -1701,9 +1724,7 @@ def computerPause(seconds):
     thrown away, so they don't end up in the player's next answer."""
     endTime = time.time() + seconds
     while time.time() < endTime:
-        for event in pygame.event.get():
-            if event.type == QUIT or (event.type == KEYUP and event.key == K_ESCAPE):
-                terminate()
+        dropKeys()
         pygame.time.wait(10)
 
 def computerTypes(prompt, text, screenSurf, x, y):
@@ -1917,10 +1938,6 @@ def main(fullscreen=False, mute=False):
                 angle, velocity = getShot(winSurface, p1name, p2name, turn, shot, difficulty, computerLevel)
             else:
                 angle, velocity = getShot(winSurface, p1name, p2name, turn, None, difficulty, computerLevel)
-            if turn == 1:
-                gorx, gory = gorPos[0][0], gorPos[0][1]
-            elif turn == 2:
-                gorx, gory = gorPos[1][0], gorPos[1][1]
             result = plotShot(winSurface, skylineSurf, angle, velocity, turn, wind, gravity, gorPos[0], gorPos[1], difficulty, computerLevel, p1name, p2name)
             if turn == computerSide and result != ('gorilla2' if turn == 1 else 'gorilla1'):
                 computerMissed(computerMemory, computerLevel) # it aims a little better next time this round

@@ -28,6 +28,8 @@ gorillapy -m               # without sound
 
 ## Playing
 
+Hit the other gorilla with your banana to score a point. If you hit your own gorilla, the other player gets the point. The first player to reach the points to win takes the game.
+
 The settings screen asks one question at a time, with the choices for the current question at the bottom (press Enter to take the default):
 
 - **Opponent:** another person or the computer. Against the computer, a coin toss decides which side it plays on.
@@ -37,6 +39,8 @@ The settings screen asks one question at a time, with the choices for the curren
 - **Random** picks one of the levels at the start of each game, also when you play again. The level it picked is shown at the top of the screen.
 - **Points to win:** how many points win the game.
 - **Gravity:** 9.8 is Earth's, 3.7 is Mars's and 1.6 is the Moon's.
+
+After the last question, press **P** to play or **V** to watch the intro first.
 
 On your turn, type an angle and a velocity (up to 300), each followed by Enter. Angles are measured from your own side, so both players aim the same way. The computer level and the wind level are shown at the top of the screen.
 
@@ -52,7 +56,7 @@ When a game ends, press **P** to play again with the same settings, **S** to cha
 - **Sharp fullscreen.** The 640x350 picture is enlarged by a whole number (2x on a 1366x768 screen), so text and graphics stay crisp.
 - **Play again** with the same settings from the game-over screen.
 - **Fairer skylines.** There is always a building between the gorillas, so a fast, flat throw can't hit straight across.
-- **Fixes.** The gravity setting now takes effect, the typed angle and velocity are erased properly, Shift or arrow keys no longer crash the input prompts, a fast banana can no longer pass through buildings or gorillas between two frames, a banana that flies past a side edge stays in play if the wind will blow it back, a throw now starts from the gorilla's hand, and a passing banana no longer leaves holes in the players' names.
+- **Fixes.** The gravity setting now takes effect, the typed angle and velocity are erased properly, Shift or arrow keys no longer crash the input prompts, a fast banana can no longer pass through buildings or gorillas between two frames, a banana that flies past a side edge stays in play if the wind will blow it back, a throw now starts from the gorilla's hand, and a passing banana no longer leaves holes in the players' names. The number pad works, Esc quits even while a banana is flying, and keys pressed during a throw no longer end up in the next player's angle.
 
 ## Changing how the game plays
 
