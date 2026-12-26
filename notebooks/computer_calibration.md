@@ -146,13 +146,31 @@ A simulation of the current code (1,000 rounds for each level and wind, seed 1) 
 
 In these rounds, the computer throws until it hits a gorilla that never throws back.
 
-When levels play each other in Steady wind, Easy wins 31% of rounds against Medium and 13% against Hard, and Medium wins 26% against Hard. The side that throws first has an advantage: between two players of the same level, it wins 53% of rounds on Easy, 55% on Medium and 63% on Hard.
-
 To repeat this run:
 
 ```
 python3 tools/simulate_games.py --rounds 1000 --seed 1 --csv new_results.csv
 ```
+
+### Matchups between levels
+
+The same run also had the levels play each other, in Steady wind only, with 1,000 rounds for each pairing. The levels swap sides every round.
+
+| Matchup | Rounds won by the first level named |
+|---|---|
+| Easy against Medium | 31% |
+| Easy against Hard | 13% |
+| Medium against Hard | 26% |
+
+The left player always throws first, which is an advantage. Between two computers of the same level, the left side won:
+
+| Matchup | Rounds won by the side throwing first |
+|---|---|
+| Easy against Easy | 53% |
+| Medium against Medium | 55% |
+| Hard against Hard | 63% |
+
+The advantage is largest on Hard, where rounds are shortest. Neither calibration goal uses the matchups.
 
 ## Running the tools
 
@@ -183,3 +201,4 @@ If the CSV file already exists, new seeds are added to it, as long as the comput
 ### The results in this folder
 
 - [simulation_results.csv](simulation_results.csv) and [simulation_results_settings.json](simulation_results_settings.json): 1,000 rounds for each combination with each of seeds 1, 2 and 3, without matchups. They were made before bananas blown back over a side edge stayed in play, so start this file over with `--replace` instead of adding seeds to it.
+- [simulation_results_matchups.csv](simulation_results_matchups.csv) and [simulation_results_matchups_settings.json](simulation_results_matchups_settings.json): 1,000 rounds for each combination and each matchup with seed 1. The results and matchup tables above come from these files.

@@ -1,0 +1,138 @@
+{
+  "computerLevels": {
+    "1": {
+      "name": "Easy",
+      "firstThrowHitRate": 0.1,
+      "aimError": 12.9,
+      "windAimPenalty": 0.6,
+      "errorShrink": 0.86,
+      "windSetback": 0.05
+    },
+    "2": {
+      "name": "Medium",
+      "firstThrowHitRate": 0.2,
+      "aimError": 7.3,
+      "windAimPenalty": 0.5,
+      "errorShrink": 0.8,
+      "windSetback": 0.08
+    },
+    "3": {
+      "name": "Hard",
+      "firstThrowHitRate": 0.4,
+      "aimError": 3.7,
+      "windAimPenalty": 0.4,
+      "errorShrink": 0.55,
+      "windSetback": 0.3
+    }
+  },
+  "computer": {
+    "shrinkVariation": 0.15,
+    "minAimError": 0.5,
+    "fullPenaltyWind": 15,
+    "search": {
+      "minAngle": 10,
+      "maxAngle": 85,
+      "angleStep": 3,
+      "minVelocity": 4,
+      "maxVelocity": 300,
+      "velocityStep": 4
+    }
+  },
+  "windLevels": {
+    "1": {
+      "name": "No wind",
+      "startWind": [
+        0,
+        0
+      ],
+      "windChange": 0,
+      "windLimit": 15,
+      "showWindValue": true
+    },
+    "2": {
+      "name": "Steady",
+      "startWind": [
+        5,
+        15
+      ],
+      "windChange": 0,
+      "windLimit": 15,
+      "showWindValue": true
+    },
+    "3": {
+      "name": "Gusty",
+      "startWind": [
+        5,
+        15
+      ],
+      "windChange": 2,
+      "windLimit": 15,
+      "showWindValue": true
+    },
+    "4": {
+      "name": "Stormy",
+      "startWind": [
+        5,
+        15
+      ],
+      "windChange": 4,
+      "windLimit": 15,
+      "showWindValue": true
+    }
+  },
+  "defaultWind": 2,
+  "blockLineOfSight": true,
+  "run": {
+    "gravity": 9.8,
+    "maxSoloThrows": 100,
+    "maxMatchThrows": 200,
+    "matchups": [
+      [
+        1,
+        2
+      ],
+      [
+        1,
+        3
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        1,
+        1
+      ],
+      [
+        2,
+        2
+      ],
+      [
+        3,
+        3
+      ]
+    ]
+  },
+  "runs": [
+    {
+      "seed": 1,
+      "rounds": 1000,
+      "matchupWinds": [
+        2
+      ],
+      "finished": "2026-12-26 22:32:45",
+      "secondsTaken": 3429
+    }
+  ],
+  "checks": {
+    "targetThrows": {
+      "1": 15,
+      "2": 8,
+      "3": 4
+    },
+    "targetShare": 0.9,
+    "calmWind": 1,
+    "hardWind": 4,
+    "windSlowdown": 1.25
+  }
+}
