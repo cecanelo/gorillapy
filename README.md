@@ -6,8 +6,7 @@ This repository is a fork of [Al Sweigart's gorillapy](https://github.com/asweig
 - a computer opponent
 - wind levels
 - sound
-- fullscreen 
-- tools for tuning the computer player.
+- fullscreen.
 
 ![The settings screen, set up for a game against the computer on Hard with Stormy wind](screenshots/settings.png)
 
@@ -33,24 +32,27 @@ The settings screen asks one question at a time, with the choices for the curren
 
 - **Opponent:** another person or the computer. Against the computer, a coin toss decides which side it plays on.
 - **Names:** the computer is called PC-Kong unless you give it another name.
-- **Computer level:** Easy, Medium or Hard.
-- **Wind:** No wind, Steady (the same wind for the whole round), Gusty (it changes a little between throws) or Stormy (it can change a lot). The wind arrow and its strength are shown at the bottom of the screen.
+- **Computer level:** Easy, Medium, Hard or Random.
+- **Wind:** No wind, Steady (the same wind for the whole round), Gusty (it changes a little between throws), Stormy (it can change a lot) or Random. The wind arrow and its strength are shown at the bottom of the screen.
+- **Random** picks one of the levels at the start of each game, also when you play again. The level it picked is shown at the top of the screen.
 - **Points to win:** how many points win the game.
 - **Gravity:** 9.8 is Earth's, 3.7 is Mars's and 1.6 is the Moon's.
 
 On your turn, type an angle and a velocity (up to 300), each followed by Enter. Angles are measured from your own side, so both players aim the same way. The computer level and the wind level are shown at the top of the screen.
 
+A banana can fly above the top of the screen and come back down. If it flies past a side edge, the throw is over, unless the wind will blow it back. "Out of bounds!" appears when the banana goes out too high up for you to see.
+
 When a game ends, press **P** to play again with the same settings, **S** to change the settings, or **Esc** to quit. Esc also quits during play; while you're typing a settings answer, it starts that answer again.
 
 ## What's new in this fork
 
-- **Computer opponent.** Before each throw, the computer tries many throws with the game's own physics and picks one that would hit. Then it spoils its aim with a random error. The error shrinks after each miss, so it homes in on you, and it grows again when the wind changes. Each level has its own first-throw accuracy, homing-in speed and sensitivity to wind.
-- **Wind levels.** No wind, Steady, Gusty and Stormy, with the wind's strength shown as a number next to the arrow.
+- **Computer opponent.** Before each throw, the computer tries many throws with the game's own physics and picks one that would hit. Then it spoils its aim with a random error. The error shrinks after each miss, so it homes in on you, and it grows again when the wind changes. Each level has its own first-throw accuracy, homing-in speed and sensitivity to wind, and Random picks a level for each game.
+- **Wind levels.** No wind, Steady, Gusty and Stormy, or a random one for each game, with the wind's strength shown as a number next to the arrow.
 - **Sound.** The original PC speaker music and sound effects, played from the QBasic `PLAY` strings.
 - **Sharp fullscreen.** The 640x350 picture is enlarged by a whole number (2x on a 1366x768 screen), so text and graphics stay crisp.
 - **Play again** with the same settings from the game-over screen.
 - **Fairer skylines.** There is always a building between the gorillas, so a fast, flat throw can't hit straight across.
-- **Fixes.** The gravity setting now takes effect, the typed angle and velocity are erased properly, Shift or arrow keys no longer crash the input prompts, and a fast banana can no longer pass through buildings or gorillas between two frames.
+- **Fixes.** The gravity setting now takes effect, the typed angle and velocity are erased properly, Shift or arrow keys no longer crash the input prompts, a fast banana can no longer pass through buildings or gorillas between two frames, a banana that flies past a side edge stays in play if the wind will blow it back, a throw now starts from the gorilla's hand, and a passing banana no longer leaves holes in the players' names.
 
 ## Changing how the game plays
 
@@ -62,24 +64,10 @@ The settings are at the top of [src/gorillapy/__init__.py](src/gorillapy/__init_
 | `COMPUTER_LEVELS` | The computer levels: first-throw accuracy with no wind (`firstThrowHitRate`, `aimError`), how much a wind spoils the first throw (`windAimPenalty`), homing-in speed (`errorShrink`) and how much wind changes set it back (`windSetback`). |
 | `COMPUTER_DEFAULT_NAME`, `COMPUTER_TYPING_DELAY` | The computer's name and how fast it types. |
 | `MAX_VELOCITY` | The fastest velocity a player can type (300). |
+| `OUT_OF_BOUNDS_TEXT`, `OUT_OF_BOUNDS_PAUSE` | The message shown when a banana goes out past a side edge while it's too high to be seen, and how many seconds it stays. |
 | `SHOW_SHOT_VALUES` | Whether the typed angle and velocity stay on screen during the throw. |
 | `BLOCK_LINE_OF_SIGHT` | Whether skylines with a clear line between the gorillas are redrawn. |
 | `SOUND_VOLUME` | How loud the sound is, from 0 to 1. |
-
-## Tools for tuning the computer player
-
-Run these from the project folder. They play without a window or sound and show their progress.
-
-```
-python3 tools/calibrate_computer.py              # works out aimError from each level's firstThrowHitRate
-python3 tools/simulate_games.py --quick          # computer-vs-computer games, 50 rounds per combination
-python3 tools/simulate_games.py                  # 300 rounds per combination
-python3 tools/simulate_games.py --rounds 1000 --no-matchups --seed 1 2 3 --csv notebooks/simulation_results.csv
-```
-
-`calibrate_computer.py` prints lines to copy into `COMPUTER_LEVELS`. `simulate_games.py` plays every combination of computer level and wind level on the same skylines, saves one line per round to a CSV file (with the settings used in a matching `_settings.json` file), and prints a summary: how many throws each level needs, whether the levels meet their targets, and win rates between levels (leave them out with `--no-matchups`). If the CSV file already exists, new seeds are added to it, as long as the game's settings haven't changed; `--replace` starts it over. The [notebooks](notebooks) folder holds the simulation results.
-
-The screenshots above are made by `python3 tools/make_screenshots.py`, which plays a set-up game without a window; run it again after changing the screens.
 
 ## Original QBasic source code
 

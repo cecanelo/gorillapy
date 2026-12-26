@@ -138,9 +138,18 @@ COMPUTER_TYPING_DELAY:  the seconds between the computer's key presses as it typ
 COMPUTER_SEARCH:        the angles (in degrees) and velocities the computer tries, and the steps between them. Smaller
                         steps search more finely but take longer."""
 
+RANDOM_LEVEL = 'random'
+"""What the settings screen gives for the computer level or the wind when the player chooses Random. It isn't in the
+tables above, because it isn't a level of its own: pickLevel() turns it into one of them at the start of each game."""
+
 MAX_VELOCITY = 300
 """The fastest velocity a player can type. A bigger number is refused with a beep, and the computer never throws
 faster either."""
+
+OUT_OF_BOUNDS_TEXT = 'Out of bounds!'
+OUT_OF_BOUNDS_PAUSE = 1.0
+"""The message shown when a banana goes out past a side edge while it is too high to be seen, and how many seconds it
+stays before the next turn. When the player can see the banana leave, there is no message."""
 
 SHOW_SHOT_VALUES = True
 """When True, the angle and velocity a player typed stay on screen while the banana flies, until the next turn
@@ -903,12 +912,21 @@ def askSetting(screenSurf, row, label, default, maxlen, allowed=None, help=(), i
 
 def askLevel(screenSurf, row, label, levels, default):
     """Asks for a level from a table like DIFFICULTIES or COMPUTER_LEVELS, typed as its number, and shows its name
-    once it's chosen. Returns the level number."""
-    choices = '   '.join(str(level) + ' = ' + levels[level]['name'] for level in sorted(levels))
-    allowedLevels = ''.join(str(level) for level in levels)
-    level = int(askSetting(screenSurf, row, label, str(default), 1, allowedLevels,
-                           help=(choices, 'Enter = ' + levels[default]['name'])))
-    drawSettingsRow(screenSurf, row, label, levels[level]['name'], GRAY_COLOR)
+    once it's chosen. The number after the last level is Random. Returns the level number, or RANDOM_LEVEL."""
+    names = {level: levels[level]['name'] for level in sorted(levels)}
+    randomNumber = max(levels) + 1
+    names[randomNumber] = 'Random'
+    choices = '   '.join(str(number) + ' = ' + name for number, name in names.items())
+    allowedNumbers = ''.join(str(number) for number in names)
+    number = int(askSetting(screenSurf, row, label, str(default), 1, allowedNumbers,
+                            help=(choices, 'Enter = ' + names[default])))
+    drawSettingsRow(screenSurf, row, label, names[number], GRAY_COLOR)
+    return RANDOM_LEVEL if number == randomNumber else number
+
+def pickLevel(level, levels):
+    """Returns level, or one of levels picked at random (all equally likely) if it is RANDOM_LEVEL."""
+    if level == RANDOM_LEVEL:
+        return random.choice(sorted(levels))
     return level
 
 def isNumber(text):
@@ -922,7 +940,8 @@ def isNumber(text):
 def showSettingsScreen(screenSurf):
     """This is the screen that lets the user type in their name and settings for the game. Returns the two names,
     the points to play to, the gravity, the wind difficulty, the computer's level (None when two people play, and
-    then the second name is the computer's) and the key pressed at the end: 'v' or 'p'."""
+    then the second name is the computer's) and the key pressed at the end: 'v' or 'p'. The wind difficulty and the
+    computer's level can also be RANDOM_LEVEL."""
     screenSurf.fill(BLACK_COLOR)
     drawText(SETTINGS_TITLE, screenSurf, SCR_WIDTH / 2, 16, WHITE_COLOR, BLACK_COLOR, pos='center')
     row = 0 # each setting goes on the next row down
@@ -1025,15 +1044,19 @@ def drawLevels(screenSurf, difficulty, computerLevel):
         drawText(text, screenSurf, SUN_X - 10 - textWidth, 2, WHITE_COLOR, SKY_COLOR)
     drawText('Wind: ' + DIFFICULTIES[difficulty]['name'], screenSurf, sunRect.right + 10, 2, WHITE_COLOR, SKY_COLOR)
 
+def drawNames(screenSurf, p1name, p2name):
+    """Draws the players' names in the top corners of the playing field. A wide player 2 name moves left to fit."""
+    drawText(p1name, screenSurf, 2, 2, WHITE_COLOR, SKY_COLOR)
+    p2x = min(538, SCR_WIDTH - 2 - GAME_FONT.size(p2name)[0])
+    drawText(p2name, screenSurf, p2x, 2, WHITE_COLOR, SKY_COLOR)
+
 def getShot(screenSurf, p1name, p2name, playerNum, computerShot=None, difficulty=None, computerLevel=None):
     """getShot() is called when we want to get the angle and velocity from the player. For the computer player,
     computerShot is the (angle, velocity) it chose, and it is typed into the prompts instead of read from the keys.
     difficulty and computerLevel are only used to draw the difficulty line at the top (see drawLevels())."""
     pygame.draw.rect(screenSurf, SKY_COLOR, (0, 0, 200, 50))
-    pygame.draw.rect(screenSurf, SKY_COLOR, (550, 0, 00, 50))
 
-    drawText(p1name, screenSurf, 2, 2, WHITE_COLOR, SKY_COLOR)
-    drawText(p2name, screenSurf, 538, 2, WHITE_COLOR, SKY_COLOR)
+    drawNames(screenSurf, p1name, p2name)
     drawLevels(screenSurf, difficulty, computerLevel) # after the clearing above, which covers part of it
 
     if playerNum == 1:
@@ -1088,6 +1111,13 @@ def drawShotValues(screenSurf, playerNum, angle, velocity):
     drawText('Angle:  ' + str(angle), screenSurf, x, 18, WHITE_COLOR, SKY_COLOR)
     drawText('Velocity:  ' + str(velocity), screenSurf, x, 34, WHITE_COLOR, SKY_COLOR)
 
+def showOutOfBounds(screenSurf):
+    """Shows the out of bounds message below the sun for a moment. It isn't erased here, because main() draws the
+    whole screen again for the next turn."""
+    drawText(OUT_OF_BOUNDS_TEXT, screenSurf, sunRect.centerx, sunRect.bottom + 10, WHITE_COLOR, SKY_COLOR, pos='center')
+    updateScreen()
+    computerPause(OUT_OF_BOUNDS_PAUSE) # the player can still quit meanwhile
+
 def displayScore(screenSurf, oneScore, twoScore):
     """Draws the score on the screenSurf surface."""
     drawText(str(oneScore) + '>Score<' + str(twoScore), screenSurf, 270, 310, WHITE_COLOR, SKY_COLOR, pos='left')
@@ -1110,8 +1140,11 @@ def bananaFlight(angle, velocity, playerNum, wind, gravity, gor1, gor2, skyMask)
     throw, and the computer player uses it to try out throws in secret, so both always agree on where a banana goes.
 
     The angle is the one plotShot() gets (already mirrored for player 2). For each frame this yields a tuple of
-    (x, y, bananaShape, bananaRect, inPlay, hit). inPlay is False once the banana has left the screen, and hit is
+    (x, y, bananaShape, bananaRect, inPlay, hit). inPlay is False once the banana has left the screen for good, and hit is
     None, 'gorilla1', 'gorilla2' or 'building'. The flight ends after a frame with a hit or with inPlay False.
+
+    A banana that crosses a side edge is still in play if the wind will blow it back before it falls off the bottom.
+    It can't hit anything while it's outside.
 
     Collisions are also checked between frames (see SUBSTEP_PIXELS). If the flight ends between two frames, the last
     tuple is for that in-between point."""
@@ -1136,15 +1169,28 @@ def bananaFlight(angle, velocity, playerNum, wind, gravity, gor1, gor2, skyMask)
         """This is basically the equation that describes the banana's arc."""
         return x, y
 
-    def check(x, y, shape):
-        """Returns (bananaRect, inPlay, hit) for the banana at x, y with this shape."""
-        inPlay = not (x >= SCR_WIDTH - 10 or x <= 3 or y >= SCR_HEIGHT)
+    def comesBack(x, t):
+        """True if the wind will blow a banana that is past a side edge at time t back over that edge before it falls
+        off the bottom. simulateThrows() has its own version of this: change both together."""
+        pull = wind / 5
+        if (x <= 3 and pull <= 0) or (x >= SCR_WIDTH - 10 and pull >= 0):
+            return False # the wind isn't pushing it back
+        edge = 3 if x <= 3 else SCR_WIDTH - 10
+        speed = initXVel + pull * t
+        root = math.sqrt(speed * speed - 2 * pull * (x - edge))
+        wait = (-speed + root) / pull if pull > 0 else (-speed - root) / pull # the time until it's back at the edge
+        return position(t + wait)[1] < SCR_HEIGHT
+
+    def check(x, y, t, shape):
+        """Returns (bananaRect, inPlay, hit) for the banana at x, y at time t with this shape."""
+        outside = x >= SCR_WIDTH - 10 or x <= 3
+        inPlay = y < SCR_HEIGHT and (not outside or comesBack(x, t))
         bananaRect = getBananaRect(x, y, shape)
         if shape == UP or shape == DOWN:
             bananaRect.left -= 2
             bananaRect.top += 2
         hit = None
-        if inPlay and y > 0:
+        if inPlay and not outside and y > 0:
             if bananaRect.colliderect(gor1rect):
                 hit = 'gorilla1'
             elif bananaRect.colliderect(gor2rect):
@@ -1153,8 +1199,8 @@ def bananaFlight(angle, velocity, playerNum, wind, gravity, gor1, gor2, skyMask)
                 hit = 'building'
         return bananaRect, inPlay, hit
 
-    # The flight is drawn from t = 1.0, but it starts at the gorilla's hand (t = 0), so the stretch in between is
-    # checked too. Between two frames, the banana is checked at in-between points (sub-steps), so it never moves
+    # The frames proper start at t = 1.0, but the flight starts at the gorilla's hand (t = 0), so the stretch in
+    # between is checked too, and about every 0.1 one of its points is yielded as an extra frame to draw. Between two frames, the banana is checked at in-between points (sub-steps), so it never moves
     # more than SUBSTEP_PIXELS between checks and can't jump over a building or a gorilla. Before the first frame
     # the banana counts as UP; between two frames it keeps the shape of the earlier one.
     prevT = 0.0
@@ -1162,18 +1208,26 @@ def bananaFlight(angle, velocity, playerNum, wind, gravity, gor1, gor2, skyMask)
     prevShape = UP
     bananaShape = UP
     t = 1.0
+    earlyFrames = 0 # how many extra frames before t = 1.0 have been yielded
     while True:
         x, y = position(t)
         dx, dy = x - prevX, y - prevY
         steps = max(1, int(math.ceil(math.sqrt(dx * dx + dy * dy) / SUBSTEP_PIXELS)))
         for step in range(1, steps):
-            subX, subY = position(prevT + step * (t - prevT) / steps)
-            bananaRect, inPlay, hit = check(subX, subY, prevShape)
+            subT = prevT + step * (t - prevT) / steps
+            subX, subY = position(subT)
+            bananaRect, inPlay, hit = check(subX, subY, subT, prevShape)
             if hit or not inPlay:
                 yield subX, subY, prevShape, bananaRect, inPlay, hit
                 return
+            if prevT == 0.0 and step * 10 >= (earlyFrames + 1) * steps: # up to 9 frames, about 0.1 apart
+                # Checked as UP, but drawn spinning, timed so that the spin runs on into UP at t = 1.0.
+                framesLeft = min(9, steps - 1) - earlyFrames
+                earlyShape = (UP - framesLeft) % 4
+                yield subX, subY, earlyShape, getBananaRect(subX, subY, earlyShape), inPlay, hit
+                earlyFrames += 1
 
-        bananaRect, inPlay, hit = check(x, y, bananaShape)
+        bananaRect, inPlay, hit = check(x, y, t, bananaShape)
         yield x, y, bananaShape, bananaRect, inPlay, hit
         if hit or not inPlay:
             return
@@ -1182,9 +1236,16 @@ def bananaFlight(angle, velocity, playerNum, wind, gravity, gor1, gor2, skyMask)
         bananaShape = nextBananaShape(bananaShape)
         t += 0.1 # go forward in the plot.
 
-def plotShot(screenSurf, skylineSurf, angle, velocity, playerNum, wind, gravity, gor1, gor2, difficulty=None, computerLevel=None):
-    # difficulty and computerLevel are only used to repair the difficulty line at the top (see drawLevels()).
+def plotShot(screenSurf, skylineSurf, angle, velocity, playerNum, wind, gravity, gor1, gor2, difficulty=None, computerLevel=None, p1name=None, p2name=None):
+    # The names, difficulty and computerLevel are only used to repair the text at the top (see repairText()).
     typedAngle = angle if playerNum == 1 else 180 - angle # undo getShot()'s mirroring, to show what was typed
+
+    def repairText():
+        """Draws the text at the top again, in case the banana or an explosion covered part of it."""
+        if p1name is not None and p2name is not None:
+            drawNames(screenSurf, p1name, p2name)
+        drawShotValues(screenSurf, playerNum, typedAngle, velocity)
+        drawLevels(screenSurf, difficulty, computerLevel)
 
     if playerNum == 1:
         gorImg = LEFT_ARM_UP
@@ -1201,9 +1262,13 @@ def plotShot(screenSurf, skylineSurf, angle, velocity, playerNum, wind, gravity,
         starty = gor2[1]
 
     drawGorilla(screenSurf, startx, starty, gorImg)
+    # The banana rests on the raised hand: these numbers are where the hand is in the gorilla pictures.
+    handRect = getBananaRect(startx + (1 if playerNum == 1 else 18), starty - 4, UP)
+    drawBanana(screenSurf, UP, handRect.left, handRect.top)
     updateScreen()
     SPEAKER.play(MUSIC['throw']) # plays in the background as the banana flies
     time.sleep(0.3)
+    screenSurf.blit(skylineSurf, handRect, handRect) # erase the banana from the hand
     drawGorilla(screenSurf, startx, starty, BOTH_ARMS_DOWN)
     updateScreen()
     """Draw the gorilla throwing the banana."""
@@ -1230,6 +1295,7 @@ def plotShot(screenSurf, skylineSurf, angle, velocity, playerNum, wind, gravity,
                 doExplosion(screenSurf, skylineSurf, bananaRect.centerx, bananaRect.centery, explosionSize=int(GOR_EXPLOSION_SIZE*2/3), speed=0.005)
                 doExplosion(screenSurf, skylineSurf, bananaRect.centerx, bananaRect.centery, explosionSize=GOR_EXPLOSION_SIZE, speed=0.005)
                 drawSun(screenSurf)
+                repairText()
                 return 'gorilla1'
             elif hit == 'gorilla2':
                 # banana has hit player 2
@@ -1238,6 +1304,7 @@ def plotShot(screenSurf, skylineSurf, angle, velocity, playerNum, wind, gravity,
                 doExplosion(screenSurf, skylineSurf, bananaRect.centerx, bananaRect.centery, explosionSize=GOR_EXPLOSION_SIZE, speed=0.005)
                 screenSurf.fill(SKY_COLOR, bananaRect) # erase banana
                 drawSun(screenSurf)
+                repairText()
                 return 'gorilla2'
             elif hit == 'building':
                 # banana has hit a building
@@ -1245,16 +1312,22 @@ def plotShot(screenSurf, skylineSurf, angle, velocity, playerNum, wind, gravity,
                 doExplosion(screenSurf, skylineSurf, bananaRect.centerx, bananaRect.centery)
                 screenSurf.fill(SKY_COLOR, bananaRect) # erase banana
                 drawSun(screenSurf)
+                repairText()
                 return 'building'
 
         screenSurf.blit(bananaSurfs[bananaShape], (bananaRect.topleft))
         updateScreen()
         time.sleep(0.02)
 
-        screenSurf.fill(SKY_COLOR, bananaRect) # erase banana
-        drawShotValues(screenSurf, playerNum, typedAngle, velocity) # repair the text if the banana flew over it
-        drawLevels(screenSurf, difficulty, computerLevel) # the same for the difficulty line
+        # Erase the banana. Just after the throw it can overlap a gorilla or a building, so put back what was there.
+        screenSurf.blit(skylineSurf, bananaRect, bananaRect)
+        drawGorilla(screenSurf, gor1[0], gor1[1])
+        drawGorilla(screenSurf, gor2[0], gor2[1])
+        repairText()
     drawSun(screenSurf)
+    # bananaRect is where the flight ended. Above the top of the screen, the player couldn't see the banana leave.
+    if bananaRect.bottom <= 0:
+        return 'missUnseen'
     return 'miss'
 
 
@@ -1339,15 +1412,35 @@ def simulateThrows(throws, playerNum, wind, gravity, gor1, gor2, table):
         y = starty + ((-1 * (yVel[rows].reshape(shape) * t)) + (gravityPull * tSquared))
         return x, y
 
-    def check(x, y, shape):
-        """Checks the banana at x, y (arrays) with these shapes, as bananaFlight()'s check() does. Returns arrays of
+    def comesBack(rows, x, y, t):
+        """True where the banana is past a side edge but the wind will blow it back, as bananaFlight()'s comesBack()
+        works it out. rows and t only have to broadcast to the shape of x and y."""
+        back = numpy.zeros(x.shape, bool)
+        pull = wind / 5
+        if pull == 0:
+            return back
+        edge = 3 if pull > 0 else SCR_WIDTH - 10 # the only edge this wind can blow a banana back over
+        waiting = ((x <= edge) if pull > 0 else (x >= edge)) & (y < SCR_HEIGHT)
+        if not waiting.any():
+            return back
+        throw = numpy.broadcast_to(rows, x.shape)[waiting]
+        t = numpy.broadcast_to(t, x.shape)[waiting]
+        speed = xVel[throw] + pull * t
+        root = numpy.sqrt(speed * speed - 2 * pull * (x[waiting] - edge))
+        backT = t + ((-speed + root) / pull if pull > 0 else (-speed - root) / pull)
+        back[waiting] = starty + ((-1 * (yVel[throw] * backT)) + (gravityPull * backT ** 2)) < SCR_HEIGHT
+        return back
+
+    def check(rows, x, y, t, shape):
+        """Checks the banana of the throws in rows at x, y (arrays) at times t with these shapes, as bananaFlight()'s check() does. Returns arrays of
         (ends, hit code: 0 none, 1 gorilla 1, 2 gorilla 2, 3 building, middle x, middle y)."""
         left = x.astype(numpy.int32) + shapeShiftX[shape] # astype() cuts towards zero, as pygame.Rect does
         top = y.astype(numpy.int32) + shapeShiftY[shape]
         right = left + shapeWidth[shape]
         bottom = top + shapeHeight[shape]
-        inPlay = ~((x >= SCR_WIDTH - 10) | (x <= 3) | (y >= SCR_HEIGHT))
-        checked = inPlay & (y > 0)
+        outside = (x >= SCR_WIDTH - 10) | (x <= 3)
+        inPlay = (y < SCR_HEIGHT) & (~outside | comesBack(rows, x, y, t))
+        checked = inPlay & ~outside & (y > 0)
         hitsGor1 = checked & (left < gor1[0] + gorWidth) & (gor1[0] < right) & (top < gor1[1] + gorHeight) & (gor1[1] < bottom)
         hitsGor2 = checked & ~hitsGor1 & (left < gor2[0] + gorWidth) & (gor2[0] < right) & (top < gor2[1] + gorHeight) & (gor2[1] < bottom)
         # Building pixels inside the banana's rectangle, cut to the screen, counted from the summed-area table.
@@ -1364,9 +1457,6 @@ def simulateThrows(throws, playerNum, wind, gravity, gor1, gor2, table):
     def steps(dx, dy):
         """How many steps bananaFlight() splits a stretch of the flight into."""
         return numpy.maximum(1, numpy.ceil(numpy.sqrt(dx * dx + dy * dy) / SUBSTEP_PIXELS).astype(numpy.int64))
-
-    def offScreen(x, y):
-        return (x >= SCR_WIDTH - 10) | (x <= 3) | (y >= SCR_HEIGHT)
 
     def needsSubsteps(prevX, prevY, x, y, dt):
         """True for the stretches between two points where an in-between point could end the flight. A stretch
@@ -1411,7 +1501,7 @@ def simulateThrows(throws, playerNum, wind, gravity, gor1, gor2, table):
         throw = rows[stretch]
         subX = startx + (xVel[throw] * subT) + (windPull * tSquared)
         subY = starty + ((-1 * (yVel[throw] * subT)) + (gravityPull * tSquared))
-        pointEnds, pointCode, pointMX, pointMY = check(subX, subY, shape[stretch])
+        pointEnds, pointCode, pointMX, pointMY = check(throw, subX, subY, subT, shape[stretch])
         endPoints = numpy.nonzero(pointEnds)[0]
         endStretches, first = numpy.unique(stretch[endPoints], return_index=True) # the first ending point of each
         firstPoints = endPoints[first]
@@ -1451,7 +1541,7 @@ def simulateThrows(throws, playerNum, wind, gravity, gor1, gor2, table):
         frames = len(t)
         x, y = position(active, numpy.repeat(t[None, :], len(active), axis=0))
         frameShape = (UP + firstFrame + numpy.arange(frames)) % 4
-        frameEnds, frameCode, frameMX, frameMY = check(x, y, frameShape[None, :]) # one shape per frame, for every throw
+        frameEnds, frameCode, frameMX, frameMY = check(active[:, None], x, y, t[None, :], frameShape[None, :]) # one shape per frame, for every throw
 
         # The stretch before each frame starts at the frame before. (The first frame's stretch is already done.)
         if firstFrame == 0:
@@ -1461,9 +1551,11 @@ def simulateThrows(throws, playerNum, wind, gravity, gor1, gor2, table):
             prevX, prevY = numpy.column_stack([lastX, x[:, :-1]]), numpy.column_stack([lastY, y[:, :-1]])
             prevT = numpy.concatenate([[FLIGHT_TIMES[firstFrame - 1]], t[:-1]])
         n = steps(x - prevX, y - prevY)
-        # Only stretches that need in-between points get them. A flight is over once the banana has left the
-        # screen, so the stretches after that don't need any either.
-        n[~needsSubsteps(prevX, prevY, x, y, (t - prevT)[None, :]) | offScreen(prevX, prevY)] = 1
+        # Only stretches that need in-between points get them. The stretches after a frame that ends the flight
+        # don't need any either.
+        over = numpy.zeros(x.shape, bool)
+        over[:, 1:] = numpy.logical_or.accumulate(frameEnds, axis=1)[:, :-1]
+        n[~needsSubsteps(prevX, prevY, x, y, (t - prevT)[None, :]) | over] = 1
         stretchRows, stretchFrames = numpy.nonzero(n > 1)
         subEnds = numpy.zeros(x.shape, bool)
         subCode, subMX, subMY = (numpy.zeros(x.shape, numpy.int64) for i in range(3))
@@ -1778,6 +1870,10 @@ def main(fullscreen=False, mute=False):
             showIntro = False # playing again with the same settings goes straight to the game
         p1name, p2name, winPoints, gravity, difficulty, computerLevel, nextScreen = settings
 
+        # Random levels are picked here, for the whole game. settings keeps RANDOM_LEVEL, so playing again picks anew.
+        difficulty = pickLevel(difficulty, DIFFICULTIES)
+        computerLevel = pickLevel(computerLevel, COMPUTER_LEVELS)
+
         # Against the computer, a coin toss decides which side it plays on, for the whole game. Each game gets its
         # own toss, also when playing again. computerSide is 1 (left) or 2 (right), or None when two people play.
         computerSide = None
@@ -1811,6 +1907,8 @@ def main(fullscreen=False, mute=False):
             drawWind(winSurface, wind, difficulty)
             drawSun(winSurface)
             displayScore(winSurface, p1score, p2score)
+            drawNames(winSurface, p1name, p2name)
+            drawLevels(winSurface, difficulty, computerLevel)
 
             updateScreen()
 
@@ -1823,11 +1921,13 @@ def main(fullscreen=False, mute=False):
                 gorx, gory = gorPos[0][0], gorPos[0][1]
             elif turn == 2:
                 gorx, gory = gorPos[1][0], gorPos[1][1]
-            result = plotShot(winSurface, skylineSurf, angle, velocity, turn, wind, gravity, gorPos[0], gorPos[1], difficulty, computerLevel)
+            result = plotShot(winSurface, skylineSurf, angle, velocity, turn, wind, gravity, gorPos[0], gorPos[1], difficulty, computerLevel, p1name, p2name)
             if turn == computerSide and result != ('gorilla2' if turn == 1 else 'gorilla1'):
                 computerMissed(computerMemory, computerLevel) # it aims a little better next time this round
 
-            if result == 'gorilla1':
+            if result == 'missUnseen': # the banana went out where the player couldn't see it
+                showOutOfBounds(winSurface)
+            elif result == 'gorilla1':
                 victoryDance(winSurface, gorPos[1][0], gorPos[1][1])
                 p2score += 1
                 newRound = True

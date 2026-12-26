@@ -108,7 +108,7 @@ def makeGameplayScreenshot(canvas, seed):
             save(canvas, 'gameplay.png')
     g.updateScreen = updateAndCapture
     try:
-        result = g.plotShot(canvas, skylineSurf, angle, velocity, side, wind, GRAVITY, gorPos[0], gorPos[1], WIND_LEVEL, COMPUTER_LEVEL)
+        result = g.plotShot(canvas, skylineSurf, angle, velocity, side, wind, GRAVITY, gorPos[0], gorPos[1], WIND_LEVEL, COMPUTER_LEVEL, names[0], names[1])
     finally:
         g.updateScreen = realUpdate
     print('  (seed %d: angle %d, velocity %d, wind %d, %d banana frames, ended with: %s)' % (
