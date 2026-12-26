@@ -138,6 +138,10 @@ COMPUTER_TYPING_DELAY:  the seconds between the computer's key presses as it typ
 COMPUTER_SEARCH:        the angles (in degrees) and velocities the computer tries, and the steps between them. Smaller
                         steps search more finely but take longer."""
 
+MAX_VELOCITY = 300
+"""The fastest velocity a player can type. A bigger number is refused with a beep, and the computer never throws
+faster either."""
+
 SHOW_SHOT_VALUES = True
 """When True, the angle and velocity a player typed stay on screen while the banana flies, until the next turn
 starts. When False they are erased before the throw, as in the original game. They are only text on the screen, so
@@ -1050,6 +1054,11 @@ def getShot(screenSurf, p1name, p2name, playerNum, computerShot=None, difficulty
         velocityText = ''
         while velocityText == '':
             velocityText = inputMode('Velocity:  ', screenSurf, x, 34, WHITE_COLOR, SKY_COLOR, maxlen=3, allowed='0123456789')
+            if velocityText and int(velocityText) > MAX_VELOCITY:
+                # Too fast: beep, erase it (as inputMode() left it) and ask again.
+                SPEAKER.beep()
+                drawText('Velocity:  ' + velocityText + '   ', screenSurf, x, 34, SKY_COLOR, SKY_COLOR)
+                velocityText = ''
         if velocityText is None: terminate()
     angle = int(angleText)
     velocity = int(velocityText)
@@ -1102,7 +1111,10 @@ def bananaFlight(angle, velocity, playerNum, wind, gravity, gor1, gor2, skyMask)
 
     The angle is the one plotShot() gets (already mirrored for player 2). For each frame this yields a tuple of
     (x, y, bananaShape, bananaRect, inPlay, hit). inPlay is False once the banana has left the screen, and hit is
-    None, 'gorilla1', 'gorilla2' or 'building'. The flight ends after a frame with a hit or with inPlay False."""
+    None, 'gorilla1', 'gorilla2' or 'building'. The flight ends after a frame with a hit or with inPlay False.
+
+    Collisions are also checked between frames (see SUBSTEP_PIXELS). If the flight ends between two frames, the last
+    tuple is for that in-between point."""
     angle = angle / 180.0 * math.pi
     initXVel = math.cos(angle) * velocity
     initYVel = math.sin(angle) * velocity
@@ -1118,20 +1130,19 @@ def bananaFlight(angle, velocity, playerNum, wind, gravity, gor1, gor2, skyMask)
         startx += gorWidth
     starty -= getBananaRect(0, 0, UP).height + BAN_UP_SURF.get_size()[1]
 
-    bananaShape = UP
-    t = 1.0
-    while True:
+    def position(t):
         x = startx + (initXVel * t) + (0.5 * (wind / 5) * t**2)
         y = starty + ((-1 * (initYVel * t)) + (0.5 * gravity * t**2))
         """This is basically the equation that describes the banana's arc."""
+        return x, y
 
+    def check(x, y, shape):
+        """Returns (bananaRect, inPlay, hit) for the banana at x, y with this shape."""
         inPlay = not (x >= SCR_WIDTH - 10 or x <= 3 or y >= SCR_HEIGHT)
-
-        bananaRect = getBananaRect(x, y, bananaShape)
-        if bananaShape == UP or bananaShape == DOWN:
+        bananaRect = getBananaRect(x, y, shape)
+        if shape == UP or shape == DOWN:
             bananaRect.left -= 2
             bananaRect.top += 2
-
         hit = None
         if inPlay and y > 0:
             if bananaRect.colliderect(gor1rect):
@@ -1140,11 +1151,34 @@ def bananaFlight(angle, velocity, playerNum, wind, gravity, gor1, gor2, skyMask)
                 hit = 'gorilla2'
             elif touchesBuilding(skyMask, bananaRect):
                 hit = 'building'
+        return bananaRect, inPlay, hit
 
+    # The flight is drawn from t = 1.0, but it starts at the gorilla's hand (t = 0), so the stretch in between is
+    # checked too. Between two frames, the banana is checked at in-between points (sub-steps), so it never moves
+    # more than SUBSTEP_PIXELS between checks and can't jump over a building or a gorilla. Before the first frame
+    # the banana counts as UP; between two frames it keeps the shape of the earlier one.
+    prevT = 0.0
+    prevX, prevY = position(prevT)
+    prevShape = UP
+    bananaShape = UP
+    t = 1.0
+    while True:
+        x, y = position(t)
+        dx, dy = x - prevX, y - prevY
+        steps = max(1, int(math.ceil(math.sqrt(dx * dx + dy * dy) / SUBSTEP_PIXELS)))
+        for step in range(1, steps):
+            subX, subY = position(prevT + step * (t - prevT) / steps)
+            bananaRect, inPlay, hit = check(subX, subY, prevShape)
+            if hit or not inPlay:
+                yield subX, subY, prevShape, bananaRect, inPlay, hit
+                return
+
+        bananaRect, inPlay, hit = check(x, y, bananaShape)
         yield x, y, bananaShape, bananaRect, inPlay, hit
         if hit or not inPlay:
             return
 
+        prevT, prevX, prevY, prevShape = t, x, y, bananaShape
         bananaShape = nextBananaShape(bananaShape)
         t += 0.1 # go forward in the plot.
 
@@ -1241,6 +1275,7 @@ FLIGHT_TIMES = [1.0]
 multiplying, and a tiny difference could move a banana by one pixel). simulateThrows() adds more as it needs them."""
 
 FLIGHT_FRAMES_PER_STEP = 64     # simulateThrows() works out this many frames of every flight at a time
+SUBSTEP_PIXELS = 4              # collisions are checked at least every this many pixels of the banana's path
 FLIGHT_MAX_FRAMES = 20000       # a flight that hasn't ended by now counts as a miss (only possible with zero gravity)
 
 def flightTimes(count):
@@ -1290,38 +1325,31 @@ def simulateThrows(throws, playerNum, wind, gravity, gor1, gor2, table):
     windPull = 0.5 * (wind / 5)
     gravityPull = 0.5 * gravity
 
-    # The banana's size and position shift for each frame of a block. It spins through its four shapes in the same
-    # order as in bananaFlight(), and a block is a whole number of spins, so every block uses the same values.
-    width, height, shiftX, shiftY = [], [], [], []
-    for frame in range(FLIGHT_FRAMES_PER_STEP):
-        shape = (UP + frame) % 4
-        rect = getBananaRect(0, 0, shape)
-        width.append(rect.width)
-        height.append(rect.height)
-        shiftX.append(-2 if shape in (UP, DOWN) else 0)
-        shiftY.append(2 if shape in (UP, DOWN) else 0)
-    width, height, shiftX, shiftY = [numpy.array(values, dtype=numpy.int32) for values in (width, height, shiftX, shiftY)]
+    # The banana's size and position shift for each of its four shapes, as bananaFlight() works them out.
+    shapeWidth = numpy.array([getBananaRect(0, 0, shape).width for shape in range(4)], dtype=numpy.int32)
+    shapeHeight = numpy.array([getBananaRect(0, 0, shape).height for shape in range(4)], dtype=numpy.int32)
+    shapeShiftX = numpy.array([-2 if shape in (UP, DOWN) else 0 for shape in range(4)], dtype=numpy.int32)
+    shapeShiftY = numpy.array([2 if shape in (UP, DOWN) else 0 for shape in range(4)], dtype=numpy.int32)
 
-    results = [None] * count
-    active = numpy.arange(count) # the throws whose banana is still flying
-    firstFrame = 0
-    while len(active) and firstFrame < FLIGHT_MAX_FRAMES:
-        t = flightTimes(firstFrame + FLIGHT_FRAMES_PER_STEP)[firstFrame:]
+    def position(rows, t):
+        """The banana's x and y at times t (an array with one row per throw in rows), as bananaFlight() works them out."""
         tSquared = t ** 2
-        # One row per flying throw, one column per frame.
-        x = startx + (xVel[active, None] * t) + (windPull * tSquared)
-        y = starty + ((-1 * (yVel[active, None] * t)) + (gravityPull * tSquared))
+        shape = (-1,) + (1,) * (t.ndim - 1)
+        x = startx + (xVel[rows].reshape(shape) * t) + (windPull * tSquared)
+        y = starty + ((-1 * (yVel[rows].reshape(shape) * t)) + (gravityPull * tSquared))
+        return x, y
 
-        left = x.astype(numpy.int32) + shiftX # astype() cuts towards zero, as pygame.Rect does
-        top = y.astype(numpy.int32) + shiftY
-        right = left + width
-        bottom = top + height
-
+    def check(x, y, shape):
+        """Checks the banana at x, y (arrays) with these shapes, as bananaFlight()'s check() does. Returns arrays of
+        (ends, hit code: 0 none, 1 gorilla 1, 2 gorilla 2, 3 building, middle x, middle y)."""
+        left = x.astype(numpy.int32) + shapeShiftX[shape] # astype() cuts towards zero, as pygame.Rect does
+        top = y.astype(numpy.int32) + shapeShiftY[shape]
+        right = left + shapeWidth[shape]
+        bottom = top + shapeHeight[shape]
         inPlay = ~((x >= SCR_WIDTH - 10) | (x <= 3) | (y >= SCR_HEIGHT))
         checked = inPlay & (y > 0)
         hitsGor1 = checked & (left < gor1[0] + gorWidth) & (gor1[0] < right) & (top < gor1[1] + gorHeight) & (gor1[1] < bottom)
         hitsGor2 = checked & ~hitsGor1 & (left < gor2[0] + gorWidth) & (gor2[0] < right) & (top < gor2[1] + gorHeight) & (gor2[1] < bottom)
-
         # Building pixels inside the banana's rectangle, cut to the screen, counted from the summed-area table.
         cl = numpy.minimum(numpy.maximum(left, 0), SCR_WIDTH)
         cr = numpy.minimum(numpy.maximum(right, 0), SCR_WIDTH)
@@ -1329,19 +1357,132 @@ def simulateThrows(throws, playerNum, wind, gravity, gor1, gor2, table):
         cb = numpy.minimum(numpy.maximum(bottom, 0), SCR_HEIGHT)
         buildingPixels = table[cb, cr] - table[ct, cr] - table[cb, cl] + table[ct, cl]
         hitsBuilding = checked & ~hitsGor1 & ~hitsGor2 & (cr > cl) & (cb > ct) & (buildingPixels > 0)
-
-        ends = ~inPlay | hitsGor1 | hitsGor2 | hitsBuilding
-        ended = ends.any(axis=1)
-        rows = numpy.nonzero(ended)[0]
-        k = ends[rows].argmax(axis=1) # the first frame where each of these flights ends
-        hitCodes = numpy.where(hitsGor1[rows, k], 1, numpy.where(hitsGor2[rows, k], 2, numpy.where(hitsBuilding[rows, k], 3, 0)))
+        code = numpy.where(hitsGor1, 1, numpy.where(hitsGor2, 2, numpy.where(hitsBuilding, 3, 0)))
         # The middle of the banana's rectangle, as pygame.Rect's centerx and centery work it out.
-        middleX = left[rows, k] + width[k] // 2
-        middleY = top[rows, k] + height[k] // 2
-        for throwIndex, code, mx, my in zip(active[rows].tolist(), hitCodes.tolist(), middleX.tolist(), middleY.tolist()):
-            results[throwIndex] = (('miss', 'gorilla1', 'gorilla2', 'building')[code], mx, my)
-        active = active[~ended]
-        firstFrame += FLIGHT_FRAMES_PER_STEP
+        return ~inPlay | (code > 0), code, left + shapeWidth[shape] // 2, top + shapeHeight[shape] // 2
+
+    def steps(dx, dy):
+        """How many steps bananaFlight() splits a stretch of the flight into."""
+        return numpy.maximum(1, numpy.ceil(numpy.sqrt(dx * dx + dy * dy) / SUBSTEP_PIXELS).astype(numpy.int64))
+
+    def offScreen(x, y):
+        return (x >= SCR_WIDTH - 10) | (x <= 3) | (y >= SCR_HEIGHT)
+
+    def needsSubsteps(prevX, prevY, x, y, dt):
+        """True for the stretches between two points where an in-between point could end the flight. A stretch
+        whose banana stays in open sky, away from the gorillas and the screen's edges, can't: its in-between points
+        would all find nothing, so skipping them gives the same result. The arc can bulge past its two ends by at
+        most acceleration x dt^2 / 8, so the box around them is made that much bigger, plus the banana's size."""
+        bulgeX = abs(wind / 5.0) * dt * dt / 8.0 + 1
+        bulgeY = abs(gravity) * dt * dt / 8.0 + 1
+        lowX, highX = numpy.minimum(prevX, x) - bulgeX, numpy.maximum(prevX, x) + bulgeX
+        lowY, highY = numpy.minimum(prevY, y) - bulgeY, numpy.maximum(prevY, y) + bulgeY
+        nearEdge = (lowX <= 3) | (highX >= SCR_WIDTH - 10) | (highY >= SCR_HEIGHT)
+        # The banana's rectangle reaches at most 4 pixels left of and 13 pixels right of and below its point.
+        left, right = numpy.floor(lowX).astype(numpy.int64) - 4, numpy.ceil(highX).astype(numpy.int64) + 13
+        top, bottom = numpy.floor(lowY).astype(numpy.int64) - 4, numpy.ceil(highY).astype(numpy.int64) + 13
+        nearGorilla = numpy.zeros(left.shape, bool)
+        for gor in (gor1, gor2):
+            nearGorilla |= (left < gor[0] + gorWidth) & (gor[0] < right) & (top < gor[1] + gorHeight) & (gor[1] < bottom)
+        cl, cr = numpy.clip(left, 0, SCR_WIDTH), numpy.clip(right, 0, SCR_WIDTH)
+        ct, cb = numpy.clip(top, 0, SCR_HEIGHT), numpy.clip(bottom, 0, SCR_HEIGHT)
+        nearBuilding = (table[cb, cr] - table[ct, cr] - table[cb, cl] + table[ct, cl]) > 0
+        return nearEdge | nearGorilla | nearBuilding
+
+    def checkStretches(rows, prevT, t, n, shape):
+        """Checks the in-between points of some stretches of flights, one stretch per entry of the arrays: rows (the
+        throws), prevT and t (the stretch's start and end times), n (its number of steps) and shape (the banana's
+        shape). Returns arrays (ends, code, middleX, middleY) with the first in-between point where each stretch's
+        flight ends (ends False if none does)."""
+        stretches = len(rows)
+        ends = numpy.zeros(stretches, bool)
+        code = numpy.zeros(stretches, numpy.int64)
+        middleX = numpy.zeros(stretches, numpy.int64)
+        middleY = numpy.zeros(stretches, numpy.int64)
+        counts = n - 1
+        total = int(counts.sum())
+        if total == 0:
+            return ends, code, middleX, middleY
+        stretch = numpy.repeat(numpy.arange(stretches), counts) # which stretch each in-between point belongs to
+        j = numpy.arange(total) - numpy.repeat(numpy.cumsum(counts) - counts, counts) + 1 # its step number, from 1
+        pt = prevT[stretch]
+        subT = pt + (j * (t[stretch] - pt)) / n[stretch] # in the same order as bananaFlight(), for the same numbers
+        tSquared = subT ** 2
+        throw = rows[stretch]
+        subX = startx + (xVel[throw] * subT) + (windPull * tSquared)
+        subY = starty + ((-1 * (yVel[throw] * subT)) + (gravityPull * tSquared))
+        pointEnds, pointCode, pointMX, pointMY = check(subX, subY, shape[stretch])
+        endPoints = numpy.nonzero(pointEnds)[0]
+        endStretches, first = numpy.unique(stretch[endPoints], return_index=True) # the first ending point of each
+        firstPoints = endPoints[first]
+        ends[endStretches] = True
+        code[endStretches] = pointCode[firstPoints]
+        middleX[endStretches] = pointMX[firstPoints]
+        middleY[endStretches] = pointMY[firstPoints]
+        return ends, code, middleX, middleY
+
+    results = [None] * count
+
+    def finish(rows, ends, code, middleX, middleY):
+        """ends and the rest have one row per throw in rows, and their points in the order of the flight. Records
+        the throws that end at one of those points, and returns which rows are still flying."""
+        ended = ends.any(axis=1)
+        endRows = numpy.nonzero(ended)[0]
+        k = ends[endRows].argmax(axis=1) # the first point where each of these flights ends
+        for throwIndex, c, mx, my in zip(rows[endRows].tolist(), code[endRows, k].tolist(),
+                                         middleX[endRows, k].tolist(), middleY[endRows, k].tolist()):
+            results[throwIndex] = (('miss', 'gorilla1', 'gorilla2', 'building')[c], mx, my)
+        return ~ended
+
+    # The stretch from the gorilla's hand (t = 0) to the first frame (t = 1.0). The banana counts as UP there.
+    active = numpy.arange(count) # the throws whose banana is still flying
+    firstT = FLIGHT_TIMES[0]
+    startX, startY = startx + (xVel * 0.0) + (windPull * 0.0 ** 2), starty + ((-1 * (yVel * 0.0)) + (gravityPull * 0.0 ** 2))
+    frameX, frameY = position(active, numpy.full((count, 1), firstT))
+    n = steps(frameX[:, 0] - startX, frameY[:, 0] - startY)
+    n[~needsSubsteps(startX, startY, frameX[:, 0], frameY[:, 0], firstT)] = 1
+    ends, code, middleX, middleY = checkStretches(active, numpy.zeros(count), numpy.full(count, firstT), n, numpy.full(count, UP))
+    active = active[finish(active, ends[:, None], code[:, None], middleX[:, None], middleY[:, None])]
+
+    lastX = lastY = None # each flying throw's position at the last frame worked out
+    firstFrame = 0
+    while len(active) and firstFrame < FLIGHT_MAX_FRAMES:
+        t = flightTimes(firstFrame + FLIGHT_FRAMES_PER_STEP)[firstFrame:]
+        frames = len(t)
+        x, y = position(active, numpy.repeat(t[None, :], len(active), axis=0))
+        frameShape = (UP + firstFrame + numpy.arange(frames)) % 4
+        frameEnds, frameCode, frameMX, frameMY = check(x, y, frameShape[None, :]) # one shape per frame, for every throw
+
+        # The stretch before each frame starts at the frame before. (The first frame's stretch is already done.)
+        if firstFrame == 0:
+            prevX, prevY = numpy.column_stack([x[:, :1], x[:, :-1]]), numpy.column_stack([y[:, :1], y[:, :-1]])
+            prevT = numpy.concatenate([t[:1], t[:-1]])
+        else:
+            prevX, prevY = numpy.column_stack([lastX, x[:, :-1]]), numpy.column_stack([lastY, y[:, :-1]])
+            prevT = numpy.concatenate([[FLIGHT_TIMES[firstFrame - 1]], t[:-1]])
+        n = steps(x - prevX, y - prevY)
+        # Only stretches that need in-between points get them. A flight is over once the banana has left the
+        # screen, so the stretches after that don't need any either.
+        n[~needsSubsteps(prevX, prevY, x, y, (t - prevT)[None, :]) | offScreen(prevX, prevY)] = 1
+        stretchRows, stretchFrames = numpy.nonzero(n > 1)
+        subEnds = numpy.zeros(x.shape, bool)
+        subCode, subMX, subMY = (numpy.zeros(x.shape, numpy.int64) for i in range(3))
+        if len(stretchRows):
+            ends, code, middleX, middleY = checkStretches(active[stretchRows], prevT[stretchFrames], t[stretchFrames],
+                                                          n[stretchRows, stretchFrames], (frameShape[stretchFrames] + 3) % 4)
+            subEnds[stretchRows, stretchFrames] = ends
+            subCode[stretchRows, stretchFrames] = code
+            subMX[stretchRows, stretchFrames] = middleX
+            subMY[stretchRows, stretchFrames] = middleY
+
+        # Each frame's in-between points come before the frame itself.
+        stillFlying = finish(active, numpy.stack([subEnds, frameEnds], axis=2).reshape(len(active), -1),
+                             numpy.stack([subCode, frameCode], axis=2).reshape(len(active), -1),
+                             numpy.stack([subMX, frameMX], axis=2).reshape(len(active), -1),
+                             numpy.stack([subMY, frameMY], axis=2).reshape(len(active), -1))
+        lastX, lastY = x[stillFlying, -1], y[stillFlying, -1]
+        active = active[stillFlying]
+        firstFrame += frames
 
     for i in active: # flights that never ended
         results[i] = ('miss', 0, 0)
@@ -1461,7 +1602,7 @@ def addAimError(angle, velocity, aimError, angleChance=None, velocityChance=None
         velocityChance = random.gauss(0, 1)
     angle = int(round(angle + aimError * angleChance))
     velocity = int(round(velocity * (1 + aimError * velocityChance / 100.0)))
-    return min(max(angle, 0), 180), min(max(velocity, 1), 999)
+    return min(max(angle, 0), 180), min(max(velocity, 1), MAX_VELOCITY)
 
 def computerPause(seconds):
     """Waits, while still letting the player quit with Esc or by closing the window. Keys pressed meanwhile are
