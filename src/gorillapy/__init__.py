@@ -153,6 +153,10 @@ OUT_OF_BOUNDS_PAUSE = 1.0
 """The message shown when a banana goes out past a side edge while it is too high to be seen, and how many seconds it
 stays before the next turn. When the player can see the banana leave, there is no message."""
 
+SHOW_BANANA_ARROW = True
+"""When True, a small arrow at the edge of the screen follows a banana that is out of sight but still in play: above
+the top, or past a side edge when the wind will blow it back. The arrow is only a drawing: nothing can hit it."""
+
 SHOW_SHOT_VALUES = True
 """When True, the angle and velocity a player typed stay on screen while the banana flies, until the next turn
 starts. When False they are erased before the throw, as in the original game. They are only text on the screen, so
@@ -443,6 +447,28 @@ def terminate():
     pygame.quit()
     sys.exit()
 
+def confirmQuit():
+    """Called when the player presses Esc. Asks whether to quit, in a box in the middle of the screen. Y ends the
+    program. N, or Esc again, puts the screen back as it was and returns, so the game goes on. Other keys are ignored.
+    Closing the window quits without asking."""
+    before = GAME_CANVAS.copy()
+    box = pygame.Rect(0, 0, 220, 64)
+    box.center = (SCR_WIDTH // 2, SCR_HEIGHT // 2)
+    pygame.draw.rect(GAME_CANVAS, BLACK_COLOR, box)
+    pygame.draw.rect(GAME_CANVAS, WHITE_COLOR, box, 1)
+    drawText('Do you want to quit?', GAME_CANVAS, box.centerx, box.top + 14, WHITE_COLOR, BLACK_COLOR, pos='center')
+    drawText('Y = Yes     N = No', GAME_CANVAS, box.centerx, box.top + 36, GRAY_COLOR, BLACK_COLOR, pos='center')
+    updateScreen()
+    while True:
+        for event in pygame.event.get():
+            if event.type == QUIT or (event.type == KEYUP and event.key == K_y):
+                terminate()
+            if event.type == KEYUP and event.key in (K_n, K_ESCAPE):
+                GAME_CANVAS.blit(before, (0, 0))
+                updateScreen()
+                return
+        GAME_CLOCK.tick(FPS)
+
 def makeSurfaceFromASCII(ascii, fgColor=(255,255,255), bgColor=(0,0,0)):
     """Returns a new pygame.Surface object that has the image drawn on it as specified by the ascii parameter.
     The first and last line in ascii are ignored. Otherwise, any X in ascii marks a pixel with the foreground color
@@ -523,7 +549,8 @@ def inputMode(prompt, screenSurf, x, y, fgcol, bgcol, maxlen=12, allowed=None, p
     "cursor" is an optional character that is used for a cursor to show where the next letter will go. If "cursorBlink"
     is True, then this cursor character will blink on and off.
 
-    The returned value is a string of what the player typed in, or None if the player pressed the Esc key.
+    The returned value is a string of what the player typed in. Esc asks whether to quit (see confirmQuit()); if the
+    player says no, what was typed so far is kept.
 
     Note that the player can only press Backspace to delete characters, they cannot use the arrow keys to move the
     cursor."""
@@ -533,7 +560,7 @@ def inputMode(prompt, screenSurf, x, y, fgcol, bgcol, maxlen=12, allowed=None, p
     cursorTimestamp = time.time()
     cursorShow = cursor
     while not done:
-        """We will keep looping until the player has pressed the Esc or Enter key."""
+        """We will keep looping until the player has pressed the Enter key."""
 
         if cursor and cursorBlink and time.time() - 1.0 > cursorTimestamp:
             if cursorShow == cursor:
@@ -547,7 +574,7 @@ def inputMode(prompt, screenSurf, x, y, fgcol, bgcol, maxlen=12, allowed=None, p
                 terminate()
             elif event.type == KEYUP:
                 if event.key == K_ESCAPE:
-                    return None
+                    confirmQuit()
                 elif event.key in (K_RETURN, K_KP_ENTER):
                     done = True
                     if cursorShow:
@@ -594,6 +621,34 @@ def drawBanana(screenSurf, orient, x, y):
     elif orient == RIGHT:
         screenSurf.blit(BAN_RIGHT_SURF, (x, y))
 
+
+def drawBananaArrow(screenSurf, bananaRect):
+    """If the banana is completely off the screen, draws a small arrow at the nearest point of the edge, pointing
+    towards it (diagonally in a corner). Returns the pygame.Rect the arrow covers, so it can be erased, or None if
+    the banana can be seen. This function does not call updateScreen()"""
+    screenRect = pygame.Rect(0, 0, SCR_WIDTH, SCR_HEIGHT)
+    if bananaRect.colliderect(screenRect):
+        return None
+    # Which way the banana is: -1 is left or up, 1 is right or down, and 0 is level with the screen.
+    dirX = -1 if bananaRect.right <= 0 else (1 if bananaRect.left >= SCR_WIDTH else 0)
+    dirY = -1 if bananaRect.bottom <= 0 else (1 if bananaRect.top >= SCR_HEIGHT else 0)
+    arrowRect = pygame.Rect(0, 0, 11 if dirX == 0 else 7, 11 if dirY == 0 else 7)
+    arrowRect.center = bananaRect.center
+    arrowRect.clamp_ip(screenRect.inflate(-4, -4)) # 2 pixels in from the edge
+    left, top, right, bottom = arrowRect.left, arrowRect.top, arrowRect.right - 1, arrowRect.bottom - 1
+    if dirX == 0:
+        tip, base = (top, bottom) if dirY < 0 else (bottom, top)
+        points = [(left, base), (right, base), (arrowRect.centerx, tip)]
+    elif dirY == 0:
+        tip, base = (left, right) if dirX < 0 else (right, left)
+        points = [(base, top), (base, bottom), (tip, arrowRect.centery)]
+    else:
+        # A corner: the arrow is the half of its square nearest the corner.
+        cornerX, farX = (left, right) if dirX < 0 else (right, left)
+        cornerY, farY = (top, bottom) if dirY < 0 else (bottom, top)
+        points = [(cornerX, cornerY), (farX, cornerY), (cornerX, farY)]
+    pygame.draw.polygon(screenSurf, BAN_COLOR, points)
+    return arrowRect
 
 def drawSun(screenSurf, shocked=False):
     """Draws the sun sprite onto the screenSurf surface. If shocked is True, then use the shocked-looking face,
@@ -778,11 +833,13 @@ def makeRound():
             return skylineSurf, gorPos
 
 def dropKeys():
-    """Throws away the keys pressed so far, so they don't end up in a player's next answer. Quits if Esc was one of
-    them or the window was closed."""
+    """Throws away the keys pressed so far, so they don't end up in a player's next answer. If Esc was one
+    of them, asks whether to quit. Quits if the window was closed."""
     for event in pygame.event.get():
-        if event.type == QUIT or (event.type == KEYUP and event.key == K_ESCAPE):
+        if event.type == QUIT:
             terminate()
+        if event.type == KEYUP and event.key == K_ESCAPE:
+            confirmQuit()
 
 def waitForPlayerToPressKey():
     """Calling this function will pause the program until the user presses a key. The key is returned."""
@@ -793,13 +850,14 @@ def waitForPlayerToPressKey():
 
 def checkForKeyPress():
     """Calling this function will check if a key has recently been pressed. If so, the key is returned.
-    If not, then False is returned. If the Esc key was pressed, then the program terminates."""
+    If not, then False is returned. If the Esc key was pressed, asks whether to quit."""
     for event in pygame.event.get():
         if event.type == QUIT:
             terminate()
         if event.type == KEYUP:
-            if event.key == K_ESCAPE: # pressing escape quits
-                terminate()
+            if event.key == K_ESCAPE:
+                confirmQuit()
+                continue # the player said no
             return event.key
     return False
 
@@ -890,7 +948,7 @@ def drawStars(screenSurf, vertAdj, horAdj):
 SETTINGS_TOP = 56               # the y position of the first setting's row
 SETTINGS_LINE_SPACING = 24      # pixels between rows
 SETTINGS_COLUMN = SCR_WIDTH // 2 - 20 # labels end just left of this x, answers start just right of it
-SETTINGS_HELP_TOP = 280         # the help area at the bottom: a line, then up to two lines of help
+SETTINGS_HELP_TOP = 280         # the help area at the bottom: a line, then up to two lines of help and "Esc = Quit"
 SETTINGS_TITLE = 'P  y  t  h  o  n     G  O  R  I  L  L  A  S'
 HIGHLIGHT_COLOR = SUN_COLOR     # the label of the question being asked
 """The settings screen is laid out in two columns: each setting's name on the left, right-aligned, and its answer on
@@ -898,11 +956,12 @@ the right. The question being asked has a yellow label, and the help area at the
 pressing Enter gives. Answers are shown in words (Hard, not 3) once they are given."""
 
 def drawSettingsHelp(screenSurf, lines):
-    """Replaces the help area at the bottom of the settings screen with lines (one or two strings)."""
+    """Replaces the help area at the bottom of the settings screen with lines (one or two strings), and how to quit."""
     pygame.draw.rect(screenSurf, BLACK_COLOR, (0, SETTINGS_HELP_TOP, SCR_WIDTH, SCR_HEIGHT - SETTINGS_HELP_TOP))
     pygame.draw.line(screenSurf, GRAY_COLOR, (60, SETTINGS_HELP_TOP + 4), (SCR_WIDTH - 60, SETTINGS_HELP_TOP + 4))
     for i, line in enumerate(lines):
         drawText(line, screenSurf, SCR_WIDTH / 2, SETTINGS_HELP_TOP + 14 + i * 20, GRAY_COLOR, BLACK_COLOR, pos='center')
+    drawText('Esc = Quit', screenSurf, SCR_WIDTH / 2, SETTINGS_HELP_TOP + 54, GRAY_COLOR, BLACK_COLOR, pos='center')
 
 def drawSettingsRow(screenSurf, row, label, answer, labelColor):
     """Draws one row of the settings screen: label right-aligned in labelColor, then answer (if any) in white. The
@@ -916,15 +975,13 @@ def drawSettingsRow(screenSurf, row, label, answer, labelColor):
 
 def askSetting(screenSurf, row, label, default, maxlen, allowed=None, help=(), isValid=None):
     """Asks one setting on its row and returns the answer, or default if the player just presses Enter. help is
-    shown at the bottom while the question is asked. Esc starts the answer again, and so does an answer that
-    isValid() rejects (with a beep)."""
+    shown at the bottom while the question is asked. An answer that isValid() rejects is asked again,
+    with a beep."""
     y = SETTINGS_TOP + row * SETTINGS_LINE_SPACING
     drawSettingsHelp(screenSurf, help)
     while True:
         drawSettingsRow(screenSurf, row, label, '', HIGHLIGHT_COLOR)
         answer = inputMode('', screenSurf, SETTINGS_COLUMN + 10, y, WHITE_COLOR, BLACK_COLOR, maxlen=maxlen, allowed=allowed, cursorBlink=True)
-        if answer is None:
-            continue # Esc: start this answer again
         if answer == '':
             answer = default
         if isValid is None or isValid(answer):
@@ -1094,7 +1151,6 @@ def getShot(screenSurf, p1name, p2name, playerNum, computerShot=None, difficulty
         angleText = ''
         while angleText == '':
             angleText = inputMode('Angle:  ', screenSurf, x, 18, WHITE_COLOR, SKY_COLOR, maxlen=3, allowed='0123456789')
-        if angleText is None: terminate()
 
         velocityText = ''
         while velocityText == '':
@@ -1104,7 +1160,6 @@ def getShot(screenSurf, p1name, p2name, playerNum, computerShot=None, difficulty
                 SPEAKER.beep()
                 drawText('Velocity:  ' + velocityText + '   ', screenSurf, x, 34, SKY_COLOR, SKY_COLOR)
                 velocityText = ''
-        if velocityText is None: terminate()
     angle = int(angleText)
     velocity = int(velocityText)
 
@@ -1338,12 +1393,15 @@ def plotShot(screenSurf, skylineSurf, angle, velocity, playerNum, wind, gravity,
                 return 'building'
 
         screenSurf.blit(bananaSurfs[bananaShape], (bananaRect.topleft))
+        arrowRect = drawBananaArrow(screenSurf, bananaRect) if SHOW_BANANA_ARROW and inPlay else None
         updateScreen()
         dropKeys() # the player can quit while the banana flies
         time.sleep(0.02)
 
         # Erase the banana. Just after the throw it can overlap a gorilla or a building, so put back what was there.
         screenSurf.blit(skylineSurf, bananaRect, bananaRect)
+        if arrowRect is not None:
+            screenSurf.blit(skylineSurf, arrowRect, arrowRect)
         drawGorilla(screenSurf, gor1[0], gor1[1])
         drawGorilla(screenSurf, gor2[0], gor2[1])
         repairText()

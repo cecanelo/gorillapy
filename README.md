@@ -44,9 +44,9 @@ After the last question, press **P** to play or **V** to watch the intro first.
 
 On your turn, type an angle and a velocity (up to 300), each followed by Enter. Angles are measured from your own side, so both players aim the same way. The computer level and the wind level are shown at the top of the screen.
 
-A banana can fly above the top of the screen and come back down. If it flies past a side edge, the throw is over, unless the wind will blow it back. "Out of bounds!" appears when the banana goes out too high up for you to see.
+A banana can fly above the top of the screen and come back down. If it flies past a side edge, the throw is over, unless the wind will blow it back. While it's out of sight, a small arrow at the edge of the screen shows where it is. "Out of bounds!" appears when the banana goes out too high up for you to see.
 
-When a game ends, press **P** to play again with the same settings, **S** to change the settings, or **Esc** to quit. Esc also quits during play; while you're typing a settings answer, it starts that answer again.
+When a game ends, press **P** to play again with the same settings, **S** to change the settings, or **Esc** to quit. Esc works on the other screens and during play too. It always asks first: press **Y** to quit or **N** to carry on.
 
 ## What's new in this fork
 
@@ -56,7 +56,7 @@ When a game ends, press **P** to play again with the same settings, **S** to cha
 - **Sharp fullscreen.** The 640x350 picture is enlarged by a whole number (2x on a 1366x768 screen), so text and graphics stay crisp.
 - **Play again** with the same settings from the game-over screen.
 - **Fairer skylines.** There is always a building between the gorillas, so a fast, flat throw can't hit straight across.
-- **Fixes.** The gravity setting now takes effect, the typed angle and velocity are erased properly, Shift or arrow keys no longer crash the input prompts, a fast banana can no longer pass through buildings or gorillas between two frames, a banana that flies past a side edge stays in play if the wind will blow it back, a throw now starts from the gorilla's hand, and a passing banana no longer leaves holes in the players' names. The number pad works, Esc quits even while a banana is flying, and keys pressed during a throw no longer end up in the next player's angle.
+- **Fixes.** The gravity setting now takes effect, the typed angle and velocity are erased properly, Shift or arrow keys no longer crash the input prompts, a fast banana can no longer pass through buildings or gorillas between two frames, a banana that flies past a side edge stays in play if the wind will blow it back, a throw now starts from the gorilla's hand, and a passing banana no longer leaves holes in the players' names. The number pad works, Esc works even while a banana is flying, and keys pressed during a throw no longer end up in the next player's angle.
 
 ## Changing how the game plays
 
@@ -69,6 +69,7 @@ The settings are at the top of [src/gorillapy/__init__.py](src/gorillapy/__init_
 | `COMPUTER_DEFAULT_NAME`, `COMPUTER_TYPING_DELAY` | The computer's name and how fast it types. |
 | `MAX_VELOCITY` | The fastest velocity a player can type (300). |
 | `OUT_OF_BOUNDS_TEXT`, `OUT_OF_BOUNDS_PAUSE` | The message shown when a banana goes out past a side edge while it's too high to be seen, and how many seconds it stays. |
+| `SHOW_BANANA_ARROW` | Whether an arrow at the edge of the screen follows a banana that is out of sight but still in play. |
 | `SHOW_SHOT_VALUES` | Whether the typed angle and velocity stay on screen during the throw. |
 | `BLOCK_LINE_OF_SIGHT` | Whether skylines with a clear line between the gorillas are redrawn. |
 | `SOUND_VOLUME` | How loud the sound is, from 0 to 1. |
