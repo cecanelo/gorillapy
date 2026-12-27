@@ -208,5 +208,4 @@ If the CSV file already exists, new seeds are added to it, as long as the comput
 
 ### The results in this folder
 
-- [simulation_results.csv](simulation_results.csv) and [simulation_results_settings.json](simulation_results_settings.json): 1,000 rounds for each combination with each of seeds 1, 2 and 3, without matchups. They were made before bananas blown back over a side edge stayed in play, and before the computer avoided absurd throws, so start this file over with `--replace` instead of adding seeds to it.
 - [simulation_results_matchups.csv](simulation_results_matchups.csv) and [simulation_results_matchups_settings.json](simulation_results_matchups_settings.json): 1,000 rounds for each combination and each matchup with seed 1. The results and matchup tables above come from these files.
