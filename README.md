@@ -8,8 +8,6 @@ This repository is a fork of [Al Sweigart's gorillapy](https://github.com/asweig
 - sound
 - fullscreen.
 
-![The settings screen asking for the opponent: 1 for the computer or 2 for another person](screenshots/opponent.png)
-
 ![The settings screen, set up for a game against the computer on Hard with Stormy wind](screenshots/settings.png)
 
 ![PC-Kong's banana in mid-flight, with the computer level and wind level at the top and the wind arrow at the bottom](screenshots/gameplay.png)
