@@ -1160,11 +1160,23 @@ def drawLevels(screenSurf, difficulty, computerLevel):
         drawText(text, screenSurf, SUN_X - 10 - textWidth, 2, WHITE_COLOR, SKY_COLOR)
     drawText('Wind: ' + DIFFICULTIES[difficulty]['name'], screenSurf, sunRect.right + 10, 2, WHITE_COLOR, SKY_COLOR)
 
-def drawNames(screenSurf, p1name, p2name):
-    """Draws the players' names in the top corners of the playing field. A wide player 2 name moves left to fit."""
-    drawText(p1name, screenSurf, 2, 2, WHITE_COLOR, SKY_COLOR)
+def drawNames(screenSurf, p1name, p2name, winner=None):
+    """Draws the players' names in the top corners of the playing field. A wide player 2 name moves left to fit.
+    winner is 1 or 2 to highlight that player's name (black on yellow), or None."""
     p2x = min(538, SCR_WIDTH - 2 - GAME_FONT.size(p2name)[0])
-    drawText(p2name, screenSurf, p2x, 2, WHITE_COLOR, SKY_COLOR)
+    for playerNum, name, x in ((1, p1name, 2), (2, p2name, p2x)):
+        if playerNum == winner:
+            drawText(name, screenSurf, x, 2, BLACK_COLOR, HIGHLIGHT_COLOR)
+        else:
+            drawText(name, screenSurf, x, 2, WHITE_COLOR, SKY_COLOR)
+
+def showRoundWinner(screenSurf, p1name, p2name, winner):
+    """Highlights the name of the player who won the round (winner is 1 or 2), and says so below the sun. It isn't
+    erased here, because main() draws the whole screen again for the next round."""
+    drawNames(screenSurf, p1name, p2name, winner)
+    text = (p1name if winner == 1 else p2name) + ' wins the round!'
+    drawText(text, screenSurf, sunRect.centerx, sunRect.bottom + 10, BLACK_COLOR, HIGHLIGHT_COLOR, pos='center')
+    updateScreen()
 
 def askShotNumber(prompt, screenSurf, x, y, biggest):
     """Asks a player for an angle or a velocity until they type a number no bigger than biggest. Returns it as typed."""
@@ -2058,10 +2070,12 @@ def main(fullscreen=False, mute=False):
             if result == 'missUnseen': # the banana went out where the player couldn't see it
                 showOutOfBounds(winSurface)
             elif result == 'gorilla1':
+                showRoundWinner(winSurface, p1name, p2name, 2)
                 victoryDance(winSurface, gorPos[1][0], gorPos[1][1])
                 p2score += 1
                 newRound = True
             elif result == 'gorilla2':
+                showRoundWinner(winSurface, p1name, p2name, 1)
                 victoryDance(winSurface, gorPos[0][0], gorPos[0][1])
                 p1score += 1
                 newRound = True

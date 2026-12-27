@@ -57,6 +57,7 @@ When a game ends, press **P** to play again with the same settings, **S** to cha
 - **Sound.** The original PC speaker music and sound effects, played from the QBasic `PLAY` strings.
 - **Sharp fullscreen.** The 640x350 picture is enlarged by a whole number (2x on a 1366x768 screen), so text and graphics stay crisp.
 - **Banana arrow.** While a banana is out of sight but still in play, a small arrow at the edge of the screen shows where it is.
+- **Round winner.** After a hit, the winner's name is highlighted and a message says who won the round.
 - **Play again** with the same settings from the game-over screen.
 - **Quit question.** Esc asks Y/N before quitting, and now works on the settings screen too. After N, the game carries on where it was.
 - **Fairer skylines.** There is always a building between the gorillas, so a fast, flat throw can't hit straight across.

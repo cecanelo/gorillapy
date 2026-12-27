@@ -16,7 +16,7 @@ There is one computer player, and all three levels aim the same way. They differ
 
 Four more settings apply to all levels: `COMPUTER_SHRINK_VARIATION` (0.15), `COMPUTER_MIN_AIM_ERROR` (0.5), `COMPUTER_MAX_ERROR` (1.5) and `COMPUTER_SAFE_AIM` (angles from 25 to 70 degrees, and velocities up to 130 on Earth).
 
-**The results in this document are older than the last two settings.** The suggested values, hit rates, simulation results and matchups below were measured before `COMPUTER_MAX_ERROR` and `COMPUTER_SAFE_AIM` were added.
+The last two keep the computer from making absurd throws. The results below were measured with them, except where the text says otherwise.
 
 ## How a throw works
 
@@ -67,11 +67,13 @@ The results depend on which test rounds are drawn. With seeds 1 to 4, the tool s
 
 | Level | In the game | Suggested by seeds 1 to 4 |
 |---|---|---|
-| Easy | 12.9 | 13.2 to 13.9 |
-| Medium | 7.3 | 7.1 to 7.8 |
-| Hard | 3.7 | 3.5 to 3.8 |
+| Easy | 12.9 | 13.4 to 14.2 |
+| Medium | 7.3 | 7.4 to 8.0 |
+| Hard | 3.7 | 3.8 to 4.0 |
 
-We also measured the hit rate of the values in the game, over five sets of 200 rounds with 50 throws each:
+The values in the game are slightly below these, so the computer hits a little more often than its targets. They were kept because the difference is small, and bigger errors would make its throws wilder.
+
+Before `COMPUTER_MAX_ERROR` and `COMPUTER_SAFE_AIM` were added, we also measured the hit rate of the values in the game, over five sets of 200 rounds with 50 throws each:
 
 | Level | Target | Average | Range over the five sets |
 |---|---|---|---|
@@ -79,7 +81,7 @@ We also measured the hit rate of the values in the game, over five sets of 200 r
 | Medium | 20% | 20.5% | 19.4% to 21.9% |
 | Hard | 40% | 40.3% | 38.2% to 43.2% |
 
-All three are close to their targets, so the values were left as they are. Even with the smallest error allowed (0.5), the computer hits with only 92% to 95% of first throws.
+All three were close to their targets. In the newer simulation [below](#results-with-these-values), they hit with 11%, 22% and 40% of first throws. In the older measurements, even with the smallest error allowed (0.5), the computer hit with only 92% to 95% of first throws.
 
 The calibration covers only the first throw, with no wind and Earth gravity. Hit rates on other planets have not been calibrated.
 
@@ -144,11 +146,13 @@ A simulation of the current code (1,000 rounds for each level and wind, seed 1) 
 
 | Level | First-throw hits, no wind | Average throws, no wind | Hit within the limit | Extra throws in Stormy wind |
 |---|---|---|---|---|
-| Easy | 10% | 5.8 | 93.8% within 15 | +60% |
-| Medium | 21% | 3.6 | 93.0% within 8 | +62% |
-| Hard | 38% | 2.1 | 95.9% within 4 | +52% |
+| Easy | 11% | 5.8 | 95.6% within 15 | +52% |
+| Medium | 22% | 3.6 | 94.4% within 8 | +60% |
+| Hard | 40% | 2.0 | 96.3% within 4 | +49% |
 
 In these rounds, the computer throws until it hits a gorilla that never throws back.
+
+**Known problem:** in 11 of the 3,000 Steady wind rounds (on 6 skylines), the computer hadn't hit after 100 throws, when the simulation stops. The same rounds failed before the last two settings were added. The cause hasn't been found yet.
 
 To repeat this run:
 
@@ -162,9 +166,9 @@ The same run also had the levels play each other, in Steady wind only, with 1,00
 
 | Matchup | Rounds won by the first level named |
 |---|---|
-| Easy against Medium | 31% |
-| Easy against Hard | 13% |
-| Medium against Hard | 26% |
+| Easy against Medium | 29% |
+| Easy against Hard | 12% |
+| Medium against Hard | 24% |
 
 The left player always throws first, which is an advantage. Between two computers of the same level, the left side won:
 
@@ -204,5 +208,5 @@ If the CSV file already exists, new seeds are added to it, as long as the comput
 
 ### The results in this folder
 
-- [simulation_results.csv](simulation_results.csv) and [simulation_results_settings.json](simulation_results_settings.json): 1,000 rounds for each combination with each of seeds 1, 2 and 3, without matchups. They were made before bananas blown back over a side edge stayed in play, so start this file over with `--replace` instead of adding seeds to it.
-- [simulation_results_matchups.csv](simulation_results_matchups.csv) and [simulation_results_matchups_settings.json](simulation_results_matchups_settings.json): 1,000 rounds for each combination and each matchup with seed 1. The results and matchup tables above come from these files. In about 13% of its No wind rounds, the computer was on the other side than in the same round with wind. That has since been fixed, and the computer now also avoids absurd throws, so the tool won't add new seeds to this file.
+- [simulation_results.csv](simulation_results.csv) and [simulation_results_settings.json](simulation_results_settings.json): 1,000 rounds for each combination with each of seeds 1, 2 and 3, without matchups. They were made before bananas blown back over a side edge stayed in play, and before the computer avoided absurd throws, so start this file over with `--replace` instead of adding seeds to it.
+- [simulation_results_matchups.csv](simulation_results_matchups.csv) and [simulation_results_matchups_settings.json](simulation_results_matchups_settings.json): 1,000 rounds for each combination and each matchup with seed 1. The results and matchup tables above come from these files.

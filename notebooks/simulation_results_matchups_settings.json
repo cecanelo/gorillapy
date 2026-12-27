@@ -36,6 +36,12 @@
       "minVelocity": 4,
       "maxVelocity": 300,
       "velocityStep": 4
+    },
+    "maxError": 1.5,
+    "safeAim": {
+      "minAngle": 25,
+      "maxAngle": 70,
+      "maxVelocity": 130
     }
   },
   "windLevels": {
@@ -82,6 +88,7 @@
   },
   "defaultWind": 2,
   "blockLineOfSight": true,
+  "sameSideForEveryWind": true,
   "run": {
     "gravity": 9.8,
     "maxSoloThrows": 100,
@@ -120,8 +127,8 @@
       "matchupWinds": [
         2
       ],
-      "finished": "2026-12-26 22:32:45",
-      "secondsTaken": 3429
+      "finished": "2026-12-27 15:30:13",
+      "secondsTaken": 2801
     }
   ],
   "checks": {

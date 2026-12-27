@@ -1,7 +1,7 @@
 """What the screen shows, and how fast a banana flies."""
 
 import random, types, unittest
-from helper import g, pygame, GameTest
+from helper import g, pygame, GameTest, Quit
 
 
 class ExplosionTest(GameTest):
@@ -24,6 +24,27 @@ class ExplosionTest(GameTest):
             remaining = sum(self.canvas.get_at((x, y))[:3] == g.GOR_COLOR
                             for x in range(left, left + width) for y in range(top, top + height))
             self.assertEqual(remaining, 0, 'seed %d: %d pixels of the gorilla are left' % (seed, remaining))
+
+
+class RoundWinnerTest(GameTest):
+    def test_the_player_whose_gorilla_was_not_hit_is_highlighted(self):
+        def highlighted(left):
+            return any(self.canvas.get_at((x, y))[:3] == g.HIGHLIGHT_COLOR for x in range(left, left + 100) for y in range(14))
+        danced = []
+        def dance(surface, x, y): # looks at the screen when the winner starts to dance
+            danced.append((highlighted(0), highlighted(538)))
+        def endGame(*args):
+            raise Quit
+        self.replace(g, 'showStartScreen', lambda surface: None)
+        self.replace(g, 'showSettingsScreen', lambda surface: ('Ann', 'Bob', 1, 9.8, 1, None, 'p'))
+        self.replace(g, 'getShot', lambda *args: (45, 50))
+        self.replace(g, 'victoryDance', dance)
+        self.replace(g, 'showGameOverScreen', endGame)
+        for hit in ('gorilla2', 'gorilla1'):
+            self.replace(g, 'plotShot', lambda *args: hit)
+            with self.assertRaises(Quit):
+                g.main(mute=True)
+        self.assertEqual(danced, [(True, False), (False, True)])
 
 
 class FlightSpeedTest(GameTest):
