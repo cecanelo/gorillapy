@@ -64,14 +64,14 @@ BLACK_COLOR = (0, 0, 0)
 WHITE_COLOR = (255, 255, 255)
 GRAY_COLOR = (173, 170, 173)
 """Here are a bunch of colors. Pygame uses a tuple of three integers to specify a color. The integers are for the
-amount of Red, Blue, and Green (in order) in the color. This is known as an RGB value.
+amount of Red, Green, and Blue (in order) in the color. This is known as an RGB value.
 
 BUILDING_COLORS will hold a tuple of these RGB tuples and represent the different colors the buildings can be."""
 
 BUILD_EXPLOSION_SIZE = int(SCR_HEIGHT / 50)
 GOR_EXPLOSION_SIZE = 30
 """BUILD_EXPLOSION_SIZE holds the size of an explosion when a banana hits a building, and GOR_EXPLOSION_SIZE is the size
-when it hits a gorilla."""
+when it hits a gorilla (big enough to cover the whole gorilla, as it is centered on it)."""
 
 SUN_X = 300
 SUN_Y = 10
@@ -155,6 +155,11 @@ MIN_GRAVITY = 0.1
 MAX_GRAVITY = 100
 """The weakest and strongest gravity the settings screen accepts. The computer's search needs more memory the stronger
 the gravity is (a gravity of 100000 takes more than 2 GB), so chooseComputerShot() refuses anything outside them too."""
+
+BANANA_FRAME_TIME = 0.02
+"""How many seconds each step of a banana's flight stays on the screen, as in the original game. A smaller number makes
+bananas fly faster, but they still land in the same place. The time it takes to draw the step is part of it, so
+bananas fly at the same speed on big and small screens (unless drawing alone takes longer than this)."""
 
 OUT_OF_BOUNDS_TEXT = 'Out of bounds!'
 OUT_OF_BOUNDS_PAUSE = 1.0
@@ -698,8 +703,8 @@ def makeCityScape():
     screenSurf = pygame.Surface((SCR_WIDTH, SCR_HEIGHT)) # first make the new surface the same size of the screen.
     screenSurf.fill(SKY_COLOR) # fill in the surface with the background sky color
 
-    """We will choose an upward, downward, valley "v" curve, or hilly "^" curve for the slope of the buildings.
-    Half of the time we will choose the valley slope shape, while the remaining three each have a 1/6 chance of
+    """We will choose an upward, downward, hill or valley shape for the slope of the buildings.
+    Half of the time we will choose the hill shape, while the remaining three each have a 1/6 chance of
     being choosen. The slope also determines the height of the first building, which is stored in newHeight."""
     slope = random.randint(1, 6)
     if slope == 1:
@@ -709,10 +714,10 @@ def makeCityScape():
         slope = 'downward'
         newHeight = 130
     elif slope >= 3 and slope <= 5:
-        slope = 'v'
+        slope = 'hill'
         newHeight = 15
     else:
-        slope = '^'
+        slope = 'valley'
         newHeight = 130
 
     bottomLine = 335 # the bottom line of the buildings. We want some space for the wind arrow to go
@@ -738,20 +743,20 @@ def makeCityScape():
             newHeight += heightInc
         elif slope == 'downward':
             newHeight -= heightInc
-        elif slope == 'v':
+        elif slope == 'hill':
             if x > SCR_WIDTH / 2:
                 newHeight -= (2 * heightInc)
-                # For valley slopes, buildings shrink on the left half of the screen...
+                # For hill slopes, buildings shrink on the right half of the screen...
             else:
                 newHeight += (2 * heightInc)
-                # ...and grow on the right half.
+                # ...and grow on the left half.
         else:
             if x > SCR_WIDTH / 2:
                 newHeight += (2 * heightInc)
-                # For hilley slopes, buildings grow on the left half of the screen...
+                # For valley slopes, buildings grow on the right half of the screen...
             else:
                 newHeight -= (2 * heightInc)
-                # ...and shrink on the right half.
+                # ...and shrink on the left half.
 
         # Get the new building's width.
         buildWidth = defBuildWidth + random.randint(0, defBuildWidth)
@@ -892,8 +897,8 @@ def showStartScreen(screenSurf):
         if vertAdj == 4: vertAdj = 0
         horAdj += 12
         if horAdj == 84: horAdj = 0
-        """The stars on the sides of the screen move 1 pixel each iteration through this loop and reset every 4
-        pixels. The stars on the top and bottom of the screen move 12 pixels each iteration and reset every 84 pixels."""
+        """The stars on the top and bottom of the screen move one star's width each iteration through this loop and
+        reset every 4 widths. The stars on the sides of the screen move 12 pixels each iteration and reset every 84 pixels."""
 
         drawText('P  y  t  h  o  n     G  O  R  I  L  L  A  S', screenSurf, SCR_WIDTH / 2, 50, WHITE_COLOR, BLACK_COLOR, pos='center')
         drawText('Your mission is to hit your opponent with the exploding', screenSurf, SCR_WIDTH / 2, 110, GRAY_COLOR, BLACK_COLOR, pos='center')
@@ -930,8 +935,8 @@ def showGameOverScreen(screenSurf, p1name, p1score, p2name, p2score):
         if vertAdj == 4: vertAdj = 0
         horAdj += 12
         if horAdj == 84: horAdj = 0
-        """The stars on the sides of the screen move 1 pixel each iteration through this loop and reset every 4
-        pixels. The stars on the top and bottom of the screen move 12 pixels each iteration and reset every 84 pixels."""
+        """The stars on the top and bottom of the screen move one star's width each iteration through this loop and
+        reset every 4 widths. The stars on the sides of the screen move 12 pixels each iteration and reset every 84 pixels."""
 
         drawText('GAME OVER!', screenSurf, SCR_WIDTH / 2, 120, GRAY_COLOR, BLACK_COLOR, pos='center')
         drawText('Score:', screenSurf, SCR_WIDTH / 2, 155, GRAY_COLOR, BLACK_COLOR, pos='center')
@@ -1375,6 +1380,7 @@ def plotShot(screenSurf, skylineSurf, angle, velocity, playerNum, wind, gravity,
     sunHit = False
     bananaSurfs = {UP: BAN_UP_SURF, DOWN: BAN_DOWN_SURF, LEFT: BAN_LEFT_SURF, RIGHT: BAN_RIGHT_SURF}
 
+    frameEnd = time.perf_counter() # when the step being shown should end
     for x, y, bananaShape, bananaRect, inPlay, hit in bananaFlight(angle, velocity, playerNum, wind, gravity, gor1, gor2, makeSkyMask(skylineSurf)):
         if inPlay and y > 0:
             if sunRect.collidepoint(x, y):
@@ -1384,27 +1390,19 @@ def plotShot(screenSurf, skylineSurf, angle, velocity, playerNum, wind, gravity,
             # draw the appropriate sun face
             drawSun(screenSurf, shocked=sunHit)
 
-            if hit == 'gorilla1':
-                # banana has hit player 1
+            if hit in ('gorilla1', 'gorilla2'):
+                """The explosion is centered on the gorilla, not on the banana, so it covers the whole gorilla wherever it was hit.
 
-                """Note that we draw the explosion on the screen (on screenSurf) and on the separate skyline surface (on skylineSurf).
+                Note that we draw the explosion on the screen (on screenSurf) and on the separate skyline surface (on skylineSurf).
                 This is done so that bananas won't hit the sun or any text and accidentally think they've hit something. We also want
                 the skylineSurf surface object to keep track of what chunks of the buildings are left."""
+                gorRect = GOR_DOWN_SURF.get_rect(topleft=gor1 if hit == 'gorilla1' else gor2)
                 SPEAKER.play(MUSIC['gorillaHit'])
-                doExplosion(screenSurf, skylineSurf, bananaRect.centerx, bananaRect.centery, explosionSize=int(GOR_EXPLOSION_SIZE*2/3), speed=0.005)
-                doExplosion(screenSurf, skylineSurf, bananaRect.centerx, bananaRect.centery, explosionSize=GOR_EXPLOSION_SIZE, speed=0.005)
+                doExplosion(screenSurf, skylineSurf, gorRect.centerx, gorRect.centery, explosionSize=int(GOR_EXPLOSION_SIZE*2/3), speed=0.005)
+                doExplosion(screenSurf, skylineSurf, gorRect.centerx, gorRect.centery, explosionSize=GOR_EXPLOSION_SIZE, speed=0.005)
                 drawSun(screenSurf)
                 repairText()
-                return 'gorilla1'
-            elif hit == 'gorilla2':
-                # banana has hit player 2
-                SPEAKER.play(MUSIC['gorillaHit'])
-                doExplosion(screenSurf, skylineSurf, bananaRect.centerx, bananaRect.centery, explosionSize=int(GOR_EXPLOSION_SIZE*2/3), speed=0.005)
-                doExplosion(screenSurf, skylineSurf, bananaRect.centerx, bananaRect.centery, explosionSize=GOR_EXPLOSION_SIZE, speed=0.005)
-                screenSurf.fill(SKY_COLOR, bananaRect) # erase banana
-                drawSun(screenSurf)
-                repairText()
-                return 'gorilla2'
+                return hit
             elif hit == 'building':
                 # banana has hit a building
                 SPEAKER.play(MUSIC['buildingHit'])
@@ -1418,7 +1416,11 @@ def plotShot(screenSurf, skylineSurf, angle, velocity, playerNum, wind, gravity,
         arrowRect = drawBananaArrow(screenSurf, bananaRect) if SHOW_BANANA_ARROW and inPlay else None
         updateScreen()
         dropKeys() # the player can quit while the banana flies
-        time.sleep(0.02)
+        # Wait only for what is left of this step's time. If it is already over (slow drawing, or the quit question was
+        # on the screen), go on at once, without rushing the next steps to catch up.
+        now = time.perf_counter()
+        frameEnd = max(frameEnd + BANANA_FRAME_TIME, now)
+        time.sleep(frameEnd - now)
 
         # Erase the banana. Just after the throw it can overlap a gorilla or a building, so put back what was there.
         screenSurf.blit(skylineSurf, bananaRect, bananaRect)
@@ -1452,7 +1454,7 @@ multiplying, and a tiny difference could move a banana by one pixel). simulateTh
 
 FLIGHT_FRAMES_PER_STEP = 64     # simulateThrows() works out this many frames of every flight at a time
 SUBSTEP_PIXELS = 4              # collisions are checked at least every this many pixels of the banana's path
-FLIGHT_MAX_FRAMES = 20000       # a flight that hasn't ended by now counts as a miss (only possible with zero gravity)
+FLIGHT_MAX_FRAMES = 20000       # a flight that hasn't ended by now counts as a miss (only possible when gravity is very low)
 
 def flightTimes(count):
     while len(FLIGHT_TIMES) < count:
@@ -1948,7 +1950,11 @@ def updateScreen():
     """Shows everything drawn on the game canvas so far. Call this instead of pygame.display.update()."""
     if SCALED_RECT is not None:
         # pygame.transform.scale() copies pixels without smoothing, so each game pixel becomes a sharp block.
-        DISPLAY_SURF.blit(pygame.transform.scale(GAME_CANVAS, SCALED_RECT.size), SCALED_RECT)
+        if DISPLAY_SURF.get_rect().contains(SCALED_RECT):
+            # Enlarge straight onto the screen, which is faster than making an enlarged copy and then drawing that.
+            pygame.transform.scale(GAME_CANVAS, SCALED_RECT.size, DISPLAY_SURF.subsurface(SCALED_RECT))
+        else: # the screen is smaller than the game, so only the part that fits is shown
+            DISPLAY_SURF.blit(pygame.transform.scale(GAME_CANVAS, SCALED_RECT.size), SCALED_RECT)
     pygame.display.update()
 
 

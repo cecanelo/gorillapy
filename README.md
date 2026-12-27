@@ -72,6 +72,7 @@ The settings are at the top of [src/gorillapy/__init__.py](src/gorillapy/__init_
 | `MAX_VELOCITY` | The fastest velocity a player can type (300). The computer keeps to it too. |
 | `MAX_ANGLE` | The biggest angle a player can type (360). |
 | `MIN_GRAVITY`, `MAX_GRAVITY` | The weakest and strongest gravity the settings screen accepts (0.1 and 100). |
+| `BANANA_FRAME_TIME` | How many seconds each step of a banana's flight takes (0.02). Smaller makes bananas fly faster. |
 | `OUT_OF_BOUNDS_TEXT`, `OUT_OF_BOUNDS_PAUSE` | The message shown when a banana goes out past a side edge while it's too high to be seen, and how many seconds it stays. |
 | `SHOW_BANANA_ARROW` | Whether an arrow at the edge of the screen follows a banana that is out of sight but still in play. |
 | `SHOW_SHOT_VALUES` | Whether the typed angle and velocity stay on screen during the throw. |
