@@ -22,6 +22,35 @@ class SearchTest(GameTest):
                 g.chooseComputerShot(1, 0, gravity, gor1, gor2, skyline)
 
 
+class AbsurdThrowTest(GameTest):
+    def test_error_is_limited(self):
+        most = 7.3 * g.COMPUTER_MAX_ERROR
+        random.seed(1)
+        for i in range(2000):
+            angle, velocity = g.addAimError(45, 100, 7.3)
+            self.assertLessEqual(abs(angle - 45), most + 0.5) # 0.5 for rounding to whole numbers
+            self.assertLessEqual(abs(velocity - 100), most + 0.5)
+        self.assertEqual(g.addAimError(45, 100, 10, 4, -4), (60, 85))
+        self.assertEqual(g.addAimError(45, 100, 10, 1, -1), (55, 90)) # ordinary errors stay as they are
+
+    def test_risky_aim_only_when_no_safer_throw_hits(self):
+        s = g.COMPUTER_SEARCH
+        for seed in range(12):
+            random.seed(seed)
+            gravity = (9.8, 1.6, 24.8)[seed % 3]
+            side = random.choice([1, 2])
+            wind = random.randint(-15, 15)
+            skyline, (gor1, gor2) = g.makeRound()
+            aim = g.chooseComputerShot(side, wind, gravity, gor1, gor2, skyline)
+            if g.isSafeAim(aim[0], aim[1], gravity):
+                continue
+            safe = [(a, v) for a in range(s['minAngle'], s['maxAngle'] + 1, s['angleStep'])
+                           for v in range(s['minVelocity'], s['maxVelocity'] + 1, s['velocityStep']) if g.isSafeAim(a, v, gravity)]
+            results = g.simulateThrows(safe, side, wind, gravity, gor1, gor2, g.buildingTable(skyline))
+            target = 'gorilla2' if side == 1 else 'gorilla1'
+            self.assertNotIn(target, [result[0] for result in results], 'seed %d: aimed at %s' % (seed, aim))
+
+
 class FlightTest(GameTest):
     def test_both_versions_of_the_flight_agree(self):
         """simulateThrows() (the computer's aim) must give exactly what simulateThrow() (the game's banana) gives."""

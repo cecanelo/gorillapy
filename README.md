@@ -8,6 +8,8 @@ This repository is a fork of [Al Sweigart's gorillapy](https://github.com/asweig
 - sound
 - fullscreen.
 
+![The settings screen asking for the opponent: 1 for the computer or 2 for another person](screenshots/opponent.png)
+
 ![The settings screen, set up for a game against the computer on Hard with Stormy wind](screenshots/settings.png)
 
 ![PC-Kong's banana in mid-flight, with the computer level and wind level at the top and the wind arrow at the bottom](screenshots/gameplay.png)
@@ -32,7 +34,7 @@ Hit the other gorilla with your banana to score a point. If you hit your own gor
 
 The settings screen asks one question at a time, with the choices for the current question at the bottom (press Enter to take the default):
 
-- **Opponent:** another person or the computer. Against the computer, a coin toss decides which side it plays on.
+- **Opponent:** 1 to play against the computer (the default) or 2 for a two-player game. Against the computer, a coin toss decides which side it plays on.
 - **Names:** the computer is called PC-Kong unless you give it another name.
 - **Computer level:** Easy, Medium, Hard or Random.
 - **Wind:** No wind, Steady (the same wind for the whole round), Gusty (it changes a little between throws), Stormy (it can change a lot) or Random. The wind arrow and its strength are shown at the bottom of the screen.
@@ -68,6 +70,7 @@ The settings are at the top of [src/gorillapy/__init__.py](src/gorillapy/__init_
 |---|---|
 | `DIFFICULTIES` | The wind levels: starting strength, how much the wind changes between throws, its limit, and whether its strength is shown. |
 | `COMPUTER_LEVELS` | The computer levels: first-throw accuracy with no wind (`firstThrowHitRate`, `aimError`), how much a wind spoils the first throw (`windAimPenalty`), homing-in speed (`errorShrink`) and how much wind changes set it back (`windSetback`). |
+| `COMPUTER_MAX_ERROR`, `COMPUTER_SAFE_AIM` | The most a single computer throw can be off, and the angles and velocities it prefers. They keep it from making absurd throws. |
 | `COMPUTER_DEFAULT_NAME`, `COMPUTER_TYPING_DELAY` | The computer's name and how fast it types. |
 | `MAX_VELOCITY` | The fastest velocity a player can type (300). The computer keeps to it too. |
 | `MAX_ANGLE` | The biggest angle a player can type (360). |

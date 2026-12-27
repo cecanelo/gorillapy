@@ -14,7 +14,9 @@ There is one computer player, and all three levels aim the same way. They differ
 | `errorShrink` | 0.86 | 0.80 | 0.55 | How much error remains after a miss (lower learns faster) |
 | `windSetback` | 0.05 | 0.08 | 0.30 | How much a change of wind makes the error grow again |
 
-Two more settings apply to all levels: `COMPUTER_SHRINK_VARIATION` (0.15) and `COMPUTER_MIN_AIM_ERROR` (0.5).
+Four more settings apply to all levels: `COMPUTER_SHRINK_VARIATION` (0.15), `COMPUTER_MIN_AIM_ERROR` (0.5), `COMPUTER_MAX_ERROR` (1.5) and `COMPUTER_SAFE_AIM` (angles from 25 to 70 degrees, and velocities up to 130 on Earth).
+
+**The results in this document are older than the last two settings.** The suggested values, hit rates, simulation results and matchups below were measured before `COMPUTER_MAX_ERROR` and `COMPUTER_SAFE_AIM` were added.
 
 ## How a throw works
 
@@ -22,13 +24,15 @@ Two more settings apply to all levels: `COMPUTER_SHRINK_VARIATION` (0.15) and `C
 
 The computer tries many throws with the game's own physics, using the current wind, gravity and skyline. It first tries angles from 10 to 85 degrees in steps of 3, and velocities from 4 to 300 in steps of 4. From the throws that hit, it picks one surrounded by other hits, so that a small error can still hit. It then refines that choice to whole numbers.
 
+Very flat, very steep and very fast throws are only picked if no other throw hits (`COMPUTER_SAFE_AIM`), because a small error makes them land far away. The velocity limit goes up and down with gravity.
+
 If no throw hits, it picks the one that lands nearest the other gorilla, which usually blasts a hole in the building in the way.
 
 This step has no randomness and is the same for every level.
 
 ### 2. Spoil it
 
-Two random numbers are drawn from a bell curve. The angle moves by `aimError` degrees times the first, and the velocity by `aimError` percent times the second. Both are rounded to whole numbers, as a player has to type them.
+Two random numbers are drawn from a bell curve. The angle moves by `aimError` degrees times the first, and the velocity by `aimError` percent times the second. Neither number counts for more than 1.5, up or down (`COMPUTER_MAX_ERROR`), so no throw is absurdly far off. Both are rounded to whole numbers, as a player has to type them.
 
 ### 3. Adjust the error during the round
 
@@ -182,7 +186,7 @@ The tools are in [tools](../tools). They use the game's own code, play without a
 python3 tools/calibrate_computer.py
 ```
 
-This prints lines to copy into `COMPUTER_LEVELS` in [src/gorillapy/\_\_init\_\_.py](../src/gorillapy/__init__.py). Run it again after changing a `firstThrowHitRate`.
+This prints lines to copy into `COMPUTER_LEVELS` in [src/gorillapy/\_\_init\_\_.py](../src/gorillapy/__init__.py). Run it again after changing a `firstThrowHitRate`, `COMPUTER_MAX_ERROR` or `COMPUTER_SAFE_AIM`.
 
 ### Simulating games
 
@@ -201,4 +205,4 @@ If the CSV file already exists, new seeds are added to it, as long as the comput
 ### The results in this folder
 
 - [simulation_results.csv](simulation_results.csv) and [simulation_results_settings.json](simulation_results_settings.json): 1,000 rounds for each combination with each of seeds 1, 2 and 3, without matchups. They were made before bananas blown back over a side edge stayed in play, so start this file over with `--replace` instead of adding seeds to it.
-- [simulation_results_matchups.csv](simulation_results_matchups.csv) and [simulation_results_matchups_settings.json](simulation_results_matchups_settings.json): 1,000 rounds for each combination and each matchup with seed 1. The results and matchup tables above come from these files.
+- [simulation_results_matchups.csv](simulation_results_matchups.csv) and [simulation_results_matchups_settings.json](simulation_results_matchups_settings.json): 1,000 rounds for each combination and each matchup with seed 1. The results and matchup tables above come from these files. In about 13% of its No wind rounds, the computer was on the other side than in the same round with wind. That has since been fixed, and the computer now also avoids absurd throws, so the tool won't add new seeds to this file.

@@ -4,7 +4,8 @@ Run it from the project folder:
 
     python3 tools/make_screenshots.py
 
-It saves two pictures, enlarged exactly 2x (1280x700) so they stay sharp:
+It saves three pictures, enlarged exactly 2x (1280x700) so they stay sharp:
+  screenshots/opponent.png   the settings screen, asking its first question
   screenshots/settings.png   the settings screen, with every question answered
   screenshots/gameplay.png   PC-Kong's banana in mid-flight, on Hard against Stormy wind
 
@@ -49,7 +50,7 @@ def typeKeysWhileWaiting(keys):
     return realUpdate
 
 def makeSettingsScreenshot(canvas):
-    answers = ('2\n'                     # play against the computer
+    answers = ('1\n'                     # play against the computer
                'Player 1\n'              # your name
                'PC-Kong\n'               # the computer's name
                '%d\n' % COMPUTER_LEVEL +  # computer level
@@ -58,6 +59,12 @@ def makeSettingsScreenshot(canvas):
                '9.8\n'                   # gravity
                'p')                      # play
     realUpdate = typeKeysWhileWaiting(keysFor(answers))
+    updateAndType = g.updateScreen
+    def saveFirstQuestion():
+        g.updateScreen = updateAndType # only the first update is saved, when the first question has just appeared
+        save(canvas, 'opponent.png')
+        updateAndType()
+    g.updateScreen = saveFirstQuestion
     try:
         g.showSettingsScreen(canvas) # the screen stays drawn after it returns
     finally:

@@ -70,10 +70,25 @@ class ThrowTest(GameTest):
 
 
 class SettingsTest(GameTest):
+    def settings(self, text):
+        self.play([[down(*ENTER) if character == '\n' else down(character)] for character in text + 'p'])
+        return g.showSettingsScreen(self.canvas)
+
     def gravity(self, text):
-        # Enter gives the default for the opponent, both names, the wind and the points.
-        self.play([[down(*ENTER) if character == '\n' else down(character)] for character in '\n' * 5 + text + 'p'])
-        return g.showSettingsScreen(self.canvas)[3]
+        # Two players. Enter gives the default for both names, the wind and the points.
+        return self.settings('2\n' + '\n' * 4 + text)[3]
+
+    def test_opponent_1_is_the_computer_and_the_default(self):
+        for answer in ('1\n', '\n'):
+            # Enter gives the default for both names, the computer level, the wind, the points and the gravity.
+            p1name, p2name, points, gravity, wind, computerLevel, key = self.settings(answer + '\n' * 6)
+            self.assertEqual(computerLevel, g.DEFAULT_COMPUTER_LEVEL)
+            self.assertEqual(p2name, g.COMPUTER_DEFAULT_NAME)
+
+    def test_opponent_2_is_another_player(self):
+        p1name, p2name, points, gravity, wind, computerLevel, key = self.settings('2\n' + '\n' * 5)
+        self.assertIsNone(computerLevel)
+        self.assertEqual((p1name, p2name), ('Player 1', 'Player 2'))
 
     def test_lowest_and_highest_gravity(self):
         self.assertEqual(self.gravity('0.1\n'), 0.1)

@@ -104,14 +104,17 @@ COMPUTER_LEVELS = {
 DEFAULT_COMPUTER_LEVEL = 2
 COMPUTER_SHRINK_VARIATION = 0.15
 COMPUTER_MIN_AIM_ERROR = 0.5
+COMPUTER_MAX_ERROR = 1.5
 COMPUTER_FULL_PENALTY_WIND = max(d['windLimit'] for d in DIFFICULTIES.values())  # the strongest wind possible
 COMPUTER_TYPING_DELAY = 0.15
 COMPUTER_SEARCH = {'minAngle': 10, 'maxAngle': 85, 'angleStep': 3, 'minVelocity': 4, 'maxVelocity': 300, 'velocityStep': 4}
+COMPUTER_SAFE_AIM = {'minAngle': 25, 'maxAngle': 70, 'maxVelocity': 130}
 """The computer player. Before each throw it secretly tries many throws with the game's own physics, and picks one
 that would hit, in the middle of a group of hitting throws. Then it spoils its aim on purpose by a random error:
 
 aimError:               how big the error is. The angle is off by about this many degrees, and the velocity by about
-                        this many percent (a bell curve, so most throws are close and a few are well off).
+                        this many percent (a bell curve, so most throws are close and a few are well off, but never
+                        by more than COMPUTER_MAX_ERROR times as much).
 firstThrowHitRate:      how often the level should hit with its first throw of a round when there is no wind.
                         aimError is worked out from it: after changing a rate, run  python3 tools/calibrate_computer.py
                         and copy the aimError values it prints into the table above.
@@ -131,6 +134,9 @@ COMPUTER_SHRINK_VARIATION: how much the homing-in pace varies: each miss uses a 
                         errorShrink minus and plus this value.
 COMPUTER_MIN_AIM_ERROR: the error never gets smaller than this, so even Hard can always miss. After the first throw
                         it also never grows bigger than the level's aimError.
+COMPUTER_MAX_ERROR:     the most a single throw can be off, as a multiple of the current error: with 1.5 and an error of 10,
+                        the angle is never off by more than 15 degrees, nor the velocity by more than 15 percent. It
+                        keeps the computer from making absurd throws. After changing it, work out aimError again.
 COMPUTER_FULL_PENALTY_WIND: the wind strength that gives the full windAimPenalty: the strongest wind any wind level allows.
 
 windAimPenalty, errorShrink, windSetback and COMPUTER_SHRINK_VARIATION don't change the first throw with no wind,
@@ -138,7 +144,12 @@ so changing them needs no new aimError. To see how they change the game, run  py
 computer, for every level and wind difficulty).
 COMPUTER_TYPING_DELAY:  the seconds between the computer's key presses as it types its angle and velocity.
 COMPUTER_SEARCH:        the angles (in degrees) and velocities the computer tries, and the steps between them. Smaller
-                        steps search more finely but take longer. Velocities above MAX_VELOCITY are never tried."""
+                        steps search more finely but take longer. Velocities above MAX_VELOCITY are never tried.
+COMPUTER_SAFE_AIM:      the angles and velocities the computer prefers. Very flat, very steep and very fast throws can
+                        hit too, but a small error makes them land far away, so it only aims outside these limits
+                        when none of the throws it tried inside them hits. maxVelocity is for Earth's gravity, and goes
+                        up and down with the gravity of the game (see isSafeAim()). After changing these, work out
+                        aimError again."""
 
 RANDOM_LEVEL = 'random'
 """What the settings screen gives for the computer level or the wind when the player chooses Random. It isn't in the
@@ -1047,14 +1058,15 @@ def showSettingsScreen(screenSurf):
     row = 0 # each setting goes on the next row down
     computerLevel = None
 
-    opponent = askSetting(screenSurf, row, 'Opponent', '1', 1, '12', help=('1 = Human   2 = Computer', 'Enter = Human'))
-    drawSettingsRow(screenSurf, row, 'Opponent', 'Human' if opponent == '1' else 'Computer', GRAY_COLOR)
+    opponent = askSetting(screenSurf, row, 'Opponent', '1', 1, '12', help=('1 = Computer   2 = Human', 'Enter = Computer'))
+    againstComputer = opponent == '1'
+    drawSettingsRow(screenSurf, row, 'Opponent', 'Computer' if againstComputer else 'Human', GRAY_COLOR)
     row += 1
 
-    if opponent == '1':
-        nameLabels = (("Player 1's name", 'Player 1'), ("Player 2's name", 'Player 2'))
-    else:
+    if againstComputer:
         nameLabels = (('Your name', 'Player 1'), ("Computer's name", COMPUTER_DEFAULT_NAME))
+    else:
+        nameLabels = (("Player 1's name", 'Player 1'), ("Player 2's name", 'Player 2'))
     names = []
     for label, default in nameLabels:
         name = askSetting(screenSurf, row, label, default, 10, help=('Up to 10 characters', 'Enter = ' + default))
@@ -1063,7 +1075,7 @@ def showSettingsScreen(screenSurf):
         row += 1
     p1name, p2name = names
 
-    if opponent != '1':
+    if againstComputer:
         computerLevel = askLevel(screenSurf, row, 'Computer level', COMPUTER_LEVELS, DEFAULT_COMPUTER_LEVEL)
         row += 1
 
@@ -1685,10 +1697,17 @@ def simulateThrows(throws, playerNum, wind, gravity, gor1, gor2, table):
         results[i] = ('miss', 0, 0)
     return results
 
+def isSafeAim(angle, velocity, gravity):
+    """True if a throw is within COMPUTER_SAFE_AIM. The velocity needed to cross the city grows with the square root of
+    the gravity, so the velocity limit does too."""
+    s = COMPUTER_SAFE_AIM
+    return s['minAngle'] <= angle <= s['maxAngle'] and velocity <= s['maxVelocity'] * math.sqrt(gravity / 9.8)
+
 def chooseComputerShot(playerNum, wind, gravity, gor1, gor2, skylineSurf):
     """Returns the (angle, velocity) the computer would like to throw, before any error is added. It tries the
     throws in COMPUTER_SEARCH and, if some would hit the other gorilla, picks one surrounded by other hits, so that
-    a small error still has a fair chance of hitting. If none would hit (a tall building may be in the way), it
+    a small error still has a fair chance of hitting. Throws outside COMPUTER_SAFE_AIM are only picked if none of the
+    others would hit. If none would hit at all (a tall building may be in the way), it
     picks the throw that ends nearest the other gorilla, which usually blasts a hole in the building that's in the
     way. This doesn't use any randomness, so the same situation always gives the same answer. It never picks a
     velocity above MAX_VELOCITY."""
@@ -1746,7 +1765,8 @@ def chooseComputerShot(playerNum, wind, gravity, gor1, gor2, skylineSurf):
         a, v = throw
         neighbors = sum(1 for da in (-aStep, 0, aStep) for dv in (-vStep, 0, vStep) if (a + da, v + dv) in coarseHits)
         return (neighbors, -abs(a - 45), -v)
-    center = max(coarseHits, key=coarseScore)
+    safeHits = [throw for throw in coarseHits if isSafeAim(throw[0], throw[1], gravity)]
+    center = max(safeHits or coarseHits, key=coarseScore)
 
     def fineScore(throw):
         # How many whole-number throws next to it (1 degree, 2 velocity) also hit; ties go to the coarse center.
@@ -1756,7 +1776,8 @@ def chooseComputerShot(playerNum, wind, gravity, gor1, gor2, skylineSurf):
     # Try every throw the scoring below will look at in one go: the throws around the center and their neighbors.
     tryThrows([(a + da, v + dv) for a, v in around(center) for da in (-1, 0, 1) for dv in (-2, -1, 0, 1, 2)
                if 0 <= a + da <= 180 and 1 <= v + dv <= MAX_VELOCITY])
-    return max([throw for throw in around(center) if hits(*throw)], key=fineScore)
+    return max([throw for throw in around(center) if hits(*throw) and (not safeHits or isSafeAim(throw[0], throw[1], gravity))],
+               key=fineScore)
 
 def newComputerRound(level):
     """Returns what the computer remembers during a round, at the start of one: its current aim error (full size)
@@ -1794,12 +1815,15 @@ def computerMissed(memory, level):
 
 def addAimError(angle, velocity, aimError, angleChance=None, velocityChance=None):
     """Spoils a throw on purpose. The angle moves by aimError degrees times a random bell-curve number, and the
-    velocity by aimError percent times another one. Both are rounded to whole numbers, as a player has to type.
+    velocity by aimError percent times another one. Neither random number counts for more than COMPUTER_MAX_ERROR, up or
+    down, so no throw is absurdly far off. Both results are rounded to whole numbers, as a player has to type.
     angleChance and velocityChance replace the random numbers; the calibration script uses them to repeat tests."""
     if angleChance is None:
         angleChance = random.gauss(0, 1)
     if velocityChance is None:
         velocityChance = random.gauss(0, 1)
+    angleChance = min(max(angleChance, -COMPUTER_MAX_ERROR), COMPUTER_MAX_ERROR)
+    velocityChance = min(max(velocityChance, -COMPUTER_MAX_ERROR), COMPUTER_MAX_ERROR)
     angle = int(round(angle + aimError * angleChance))
     velocity = int(round(velocity * (1 + aimError * velocityChance / 100.0)))
     return min(max(angle, 0), 180), min(max(velocity, 1), MAX_VELOCITY)

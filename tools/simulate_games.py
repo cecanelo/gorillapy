@@ -61,10 +61,16 @@ def startWorker():
 
 def setUpRound(seed, roundNumber, windDifficulty):
     """The skyline, gorillas and starting wind of a round. The same seed and round number always give the same
-    skyline and gorillas, and the same starting wind for Steady, Gusty and Stormy wind (No wind has none)."""
+    skyline, gorillas and side for the thrower, and the same starting wind for Steady, Gusty and Stormy wind (No wind
+    has none)."""
     random.seed(seed * 100003 + roundNumber)
     skylineSurf, gorPos = g.makeRound() # the game's own skylines, so the same rules apply
+    beforeWind = random.getstate()
     wind = g.getWind(windDifficulty)
+    # The side is the next random number after the wind, and No wind uses up fewer of them than the others. So go back
+    # and always draw a HARD_WIND wind before the side: that gives every wind level the same side.
+    random.setstate(beforeWind)
+    g.getWind(HARD_WIND)
     side = random.choice([1, 2])
     return skylineSurf, gorPos, wind, side
 
@@ -222,10 +228,12 @@ def modelSettings(game):
     return json.loads(json.dumps({
         'computerLevels': game.COMPUTER_LEVELS,
         'computer': {'shrinkVariation': game.COMPUTER_SHRINK_VARIATION, 'minAimError': game.COMPUTER_MIN_AIM_ERROR,
-                     'fullPenaltyWind': getattr(game, 'COMPUTER_FULL_PENALTY_WIND', None), 'search': game.COMPUTER_SEARCH},
+                     'fullPenaltyWind': getattr(game, 'COMPUTER_FULL_PENALTY_WIND', None), 'search': game.COMPUTER_SEARCH,
+                     'maxError': game.COMPUTER_MAX_ERROR, 'safeAim': game.COMPUTER_SAFE_AIM},
         'windLevels': game.DIFFICULTIES,
         'defaultWind': game.DEFAULT_DIFFICULTY,
         'blockLineOfSight': game.BLOCK_LINE_OF_SIGHT,
+        'sameSideForEveryWind': True, # older results lack this: their No wind rounds sometimes used the other side
         'run': {'gravity': GRAVITY, 'maxSoloThrows': MAX_SOLO_THROWS, 'maxMatchThrows': MAX_MATCH_THROWS, 'matchups': MATCHUPS},
     }))
 
