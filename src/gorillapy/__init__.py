@@ -138,15 +138,23 @@ so changing them needs no new aimError. To see how they change the game, run  py
 computer, for every level and wind difficulty).
 COMPUTER_TYPING_DELAY:  the seconds between the computer's key presses as it types its angle and velocity.
 COMPUTER_SEARCH:        the angles (in degrees) and velocities the computer tries, and the steps between them. Smaller
-                        steps search more finely but take longer."""
+                        steps search more finely but take longer. Velocities above MAX_VELOCITY are never tried."""
 
 RANDOM_LEVEL = 'random'
 """What the settings screen gives for the computer level or the wind when the player chooses Random. It isn't in the
 tables above, because it isn't a level of its own: pickLevel() turns it into one of them at the start of each game."""
 
 MAX_VELOCITY = 300
-"""The fastest velocity a player can type. A bigger number is refused with a beep, and the computer never throws
-faster either."""
+"""The fastest velocity a player can type. A bigger number is refused with a beep, and the computer never aims or
+throws faster either."""
+
+MAX_ANGLE = 360
+"""The biggest angle a player can type, as in the original game. A bigger number is refused with a beep."""
+
+MIN_GRAVITY = 0.1
+MAX_GRAVITY = 100
+"""The weakest and strongest gravity the settings screen accepts. The computer's search needs more memory the stronger
+the gravity is (a gravity of 100000 takes more than 2 GB), so chooseComputerShot() refuses anything outside them too."""
 
 OUT_OF_BOUNDS_TEXT = 'Out of bounds!'
 OUT_OF_BOUNDS_PAUSE = 1.0
@@ -447,6 +455,15 @@ def terminate():
     pygame.quit()
     sys.exit()
 
+def waitingEvents():
+    """Gives the waiting events one at a time, so a loop that stops early leaves the rest for whoever reads events
+    next. (pygame.event.get() takes them all at once, and the ones not looked at would be lost.)"""
+    while True:
+        event = pygame.event.poll()
+        if event.type == NOEVENT:
+            return
+        yield event
+
 def confirmQuit():
     """Called when the player presses Esc. Asks whether to quit, in a box in the middle of the screen. Y ends the
     program. N, or Esc again, puts the screen back as it was and returns, so the game goes on. Other keys are ignored.
@@ -460,10 +477,10 @@ def confirmQuit():
     drawText('Y = Yes     N = No', GAME_CANVAS, box.centerx, box.top + 36, GRAY_COLOR, BLACK_COLOR, pos='center')
     updateScreen()
     while True:
-        for event in pygame.event.get():
-            if event.type == QUIT or (event.type == KEYUP and event.key == K_y):
+        for event in waitingEvents():
+            if event.type == QUIT or (event.type == KEYDOWN and event.key == K_y):
                 terminate()
-            if event.type == KEYUP and event.key in (K_n, K_ESCAPE):
+            if event.type == KEYDOWN and event.key in (K_n, K_ESCAPE):
                 GAME_CANVAS.blit(before, (0, 0))
                 updateScreen()
                 return
@@ -527,13 +544,6 @@ def drawText(text, surfObj, x, y, fgcol, bgcol, pos='left'):
     the call to setupDisplay(), and only after updateScreen() is called."""
     return textrect
 
-def getModCase(s, mod):
-    """Checks the state of the shift and caps lock keys, and switches the case of the s string if needed."""
-    if bool(mod & KMOD_RSHIFT or mod & KMOD_LSHIFT) ^ bool(mod & KMOD_CAPS):
-        return s.swapcase()
-    else:
-        return s
-
 NUMBER_PAD = {K_KP0: '0', K_KP1: '1', K_KP2: '2', K_KP3: '3', K_KP4: '4', K_KP5: '5', K_KP6: '6', K_KP7: '7',
               K_KP8: '8', K_KP9: '9', K_KP_PERIOD: '.'}
 """What the number pad's keys type. They do so even when NumLock is off (the original game turned NumLock on)."""
@@ -552,6 +562,9 @@ def inputMode(prompt, screenSurf, x, y, fgcol, bgcol, maxlen=12, allowed=None, p
     The returned value is a string of what the player typed in. Esc asks whether to quit (see confirmQuit()); if the
     player says no, what was typed so far is kept.
 
+    Keys count when they are pressed, not when they are released, so fast typing keeps its order. Keys pressed after
+    Enter are left waiting for the next question.
+
     Note that the player can only press Backspace to delete characters, they cannot use the arrow keys to move the
     cursor."""
     inputText = ''
@@ -559,6 +572,8 @@ def inputMode(prompt, screenSurf, x, y, fgcol, bgcol, maxlen=12, allowed=None, p
     done = False
     cursorTimestamp = time.time()
     cursorShow = cursor
+    textrect = drawText(prompt + cursorShow, screenSurf, x, y, fgcol, bgcol, pos)
+    """textrect is where the text goes. Backspace needs it, and could be pressed before the loop first draws the text."""
     while not done:
         """We will keep looping until the player has pressed the Enter key."""
 
@@ -569,16 +584,17 @@ def inputMode(prompt, screenSurf, x, y, fgcol, bgcol, maxlen=12, allowed=None, p
                 cursorShow = cursor
             cursorTimestamp = time.time()
 
-        for event in pygame.event.get():
+        for event in waitingEvents():
             if event.type == QUIT:
                 terminate()
-            elif event.type == KEYUP:
+            elif event.type == KEYDOWN:
                 if event.key == K_ESCAPE:
                     confirmQuit()
                 elif event.key in (K_RETURN, K_KP_ENTER):
                     done = True
                     if cursorShow:
                         cursorShow = '   '
+                    break
                 elif event.key == K_BACKSPACE:
                     if len(inputText):
                         drawText(prompt + inputText + cursorShow, screenSurf, textrect.left, textrect.top, bgcol, bgcol, 'left')
@@ -586,14 +602,14 @@ def inputMode(prompt, screenSurf, x, y, fgcol, bgcol, maxlen=12, allowed=None, p
                 else:
                     if event.key in NUMBER_PAD:
                         character = NUMBER_PAD[event.key]
-                    elif 32 <= event.key < 127:
-                        character = chr(event.key)
                     else:
+                        character = event.unicode # what the key types on this keyboard, with Shift and Caps Lock applied
+                    if not character or not character.isprintable():
                         continue # keys that don't type a character, such as Shift or the arrows, are ignored
                     if len(inputText) >= maxlen or (allowed is not None and character not in allowed):
                         SPEAKER.beep() # the key can't be typed here, so beep like the original game did
                         continue
-                    inputText += getModCase(character, event.mod)
+                    inputText += character
 
         textrect = drawText(prompt + cursorShow, screenSurf, x, y, fgcol, bgcol, pos)
         drawText(prompt + inputText + cursorShow, screenSurf, textrect.left, textrect.top, fgcol, bgcol, 'left')
@@ -835,10 +851,10 @@ def makeRound():
 def dropKeys():
     """Throws away the keys pressed so far, so they don't end up in a player's next answer. If Esc was one
     of them, asks whether to quit. Quits if the window was closed."""
-    for event in pygame.event.get():
+    for event in waitingEvents():
         if event.type == QUIT:
             terminate()
-        if event.type == KEYUP and event.key == K_ESCAPE:
+        if event.type == KEYDOWN and event.key == K_ESCAPE:
             confirmQuit()
 
 def waitForPlayerToPressKey():
@@ -847,14 +863,15 @@ def waitForPlayerToPressKey():
         key = checkForKeyPress()
         if key:
             return key
+        GAME_CLOCK.tick(FPS) # without this pause between checks, waiting would keep a whole CPU core busy
 
 def checkForKeyPress():
     """Calling this function will check if a key has recently been pressed. If so, the key is returned.
     If not, then False is returned. If the Esc key was pressed, asks whether to quit."""
-    for event in pygame.event.get():
+    for event in waitingEvents():
         if event.type == QUIT:
             terminate()
-        if event.type == KEYUP:
+        if event.type == KEYDOWN:
             if event.key == K_ESCAPE:
                 confirmQuit()
                 continue # the player said no
@@ -898,7 +915,7 @@ def showGameOverScreen(screenSurf, p1name, p1score, p2name, p2score):
     p2score = str(p2score)
     vertAdj = 0
     horAdj = 0
-    pygame.event.clear() # forget keys pressed before this screen appeared
+    dropKeys() # forget keys pressed before this screen appeared, but not Esc or closing the window
     while True:
         key = checkForKeyPress()
         if key == K_p:
@@ -1054,8 +1071,8 @@ def showSettingsScreen(screenSurf):
     row += 1
 
     gravityText = askSetting(screenSurf, row, 'Gravity', '9.8', 6, '0123456789.',
-                             help=('Earth = 9.8   Mars = 3.7   Moon = 1.6', 'Enter = 9.8'),
-                             isValid=lambda text: isNumber(text) and float(text) > 0)
+                             help=('Earth = 9.8   Mars = 3.7   Moon = 1.6', 'From %g to %g   Enter = 9.8' % (MIN_GRAVITY, MAX_GRAVITY)),
+                             isValid=lambda text: isNumber(text) and MIN_GRAVITY <= float(text) <= MAX_GRAVITY)
     gravity = float(gravityText)
     drawSettingsRow(screenSurf, row, 'Gravity', gravityText, GRAY_COLOR)
 
@@ -1067,6 +1084,10 @@ def showSettingsScreen(screenSurf):
         key = waitForPlayerToPressKey()
 
     return p1name, p2name, points, gravity, difficulty, computerLevel, chr(key)
+
+def playAndWait(music):
+    """Plays a PLAY string and waits until it ends, while still letting the player quit. Other keys are thrown away."""
+    SPEAKER.play(music, wait=True, whileWaiting=dropKeys)
 
 def showIntroScreen(screenSurf, p1name, p2name):
     """This is the screen that plays if the user selected "view intro" from the starting screen."""
@@ -1084,30 +1105,30 @@ def showIntroScreen(screenSurf, p1name, p2name):
         drawGorilla(screenSurf, x+47, y, LEFT_ARM_UP)
         updateScreen()
 
-        SPEAKER.play(MUSIC['introDance'][i * 2], wait=True)
-        time.sleep(0.3)
+        playAndWait(MUSIC['introDance'][i * 2])
+        computerPause(0.3)
 
         drawGorilla(screenSurf, x-13, y, LEFT_ARM_UP)
         drawGorilla(screenSurf, x+47, y, RIGHT_ARM_UP)
         updateScreen()
 
-        SPEAKER.play(MUSIC['introDance'][i * 2 + 1], wait=True)
-        time.sleep(0.3)
+        playAndWait(MUSIC['introDance'][i * 2 + 1])
+        computerPause(0.3)
 
     for i in range(4):
         drawGorilla(screenSurf, x-13, y, LEFT_ARM_UP)
         drawGorilla(screenSurf, x+47, y, RIGHT_ARM_UP)
         updateScreen()
 
-        SPEAKER.play(MUSIC['introRiff'], wait=True)
-        time.sleep(0.1)
+        playAndWait(MUSIC['introRiff'])
+        computerPause(0.1)
 
         drawGorilla(screenSurf, x-13, y, RIGHT_ARM_UP)
         drawGorilla(screenSurf, x+47, y, LEFT_ARM_UP)
         updateScreen()
 
-        SPEAKER.play(MUSIC['introRiff'], wait=True)
-        time.sleep(0.1)
+        playAndWait(MUSIC['introRiff'])
+        computerPause(0.1)
 
 
 def drawLevels(screenSurf, difficulty, computerLevel):
@@ -1127,6 +1148,17 @@ def drawNames(screenSurf, p1name, p2name):
     drawText(p1name, screenSurf, 2, 2, WHITE_COLOR, SKY_COLOR)
     p2x = min(538, SCR_WIDTH - 2 - GAME_FONT.size(p2name)[0])
     drawText(p2name, screenSurf, p2x, 2, WHITE_COLOR, SKY_COLOR)
+
+def askShotNumber(prompt, screenSurf, x, y, biggest):
+    """Asks a player for an angle or a velocity until they type a number no bigger than biggest. Returns it as typed."""
+    while True:
+        text = inputMode(prompt, screenSurf, x, y, WHITE_COLOR, SKY_COLOR, maxlen=3, allowed='0123456789')
+        if text and int(text) <= biggest:
+            return text
+        if text:
+            # Too big: beep, erase it (as inputMode() left it) and ask again.
+            SPEAKER.beep()
+            drawText(prompt + text + '   ', screenSurf, x, y, SKY_COLOR, SKY_COLOR)
 
 def getShot(screenSurf, p1name, p2name, playerNum, computerShot=None, difficulty=None, computerLevel=None):
     """getShot() is called when we want to get the angle and velocity from the player. For the computer player,
@@ -1148,18 +1180,8 @@ def getShot(screenSurf, p1name, p2name, playerNum, computerShot=None, difficulty
         computerTypes('Angle:  ', angleText, screenSurf, x, 18)
         computerTypes('Velocity:  ', velocityText, screenSurf, x, 34)
     else:
-        angleText = ''
-        while angleText == '':
-            angleText = inputMode('Angle:  ', screenSurf, x, 18, WHITE_COLOR, SKY_COLOR, maxlen=3, allowed='0123456789')
-
-        velocityText = ''
-        while velocityText == '':
-            velocityText = inputMode('Velocity:  ', screenSurf, x, 34, WHITE_COLOR, SKY_COLOR, maxlen=3, allowed='0123456789')
-            if velocityText and int(velocityText) > MAX_VELOCITY:
-                # Too fast: beep, erase it (as inputMode() left it) and ask again.
-                SPEAKER.beep()
-                drawText('Velocity:  ' + velocityText + '   ', screenSurf, x, 34, SKY_COLOR, SKY_COLOR)
-                velocityText = ''
+        angleText = askShotNumber('Angle:  ', screenSurf, x, 18, MAX_ANGLE)
+        velocityText = askShotNumber('Velocity:  ', screenSurf, x, 34, MAX_VELOCITY)
     angle = int(angleText)
     velocity = int(velocityText)
 
@@ -1666,7 +1688,10 @@ def chooseComputerShot(playerNum, wind, gravity, gor1, gor2, skylineSurf):
     throws in COMPUTER_SEARCH and, if some would hit the other gorilla, picks one surrounded by other hits, so that
     a small error still has a fair chance of hitting. If none would hit (a tall building may be in the way), it
     picks the throw that ends nearest the other gorilla, which usually blasts a hole in the building that's in the
-    way. This doesn't use any randomness, so the same situation always gives the same answer."""
+    way. This doesn't use any randomness, so the same situation always gives the same answer. It never picks a
+    velocity above MAX_VELOCITY."""
+    if not MIN_GRAVITY <= gravity <= MAX_GRAVITY:
+        raise ValueError('gravity must be from %g to %g, not %g' % (MIN_GRAVITY, MAX_GRAVITY, gravity))
     table = buildingTable(skylineSurf)
     if playerNum == 1:
         target, me, targetPos = 'gorilla2', 'gorilla1', gor2
@@ -1688,7 +1713,7 @@ def chooseComputerShot(playerNum, wind, gravity, gor1, gor2, skylineSurf):
         return results[(angle, velocity)]
 
     def hits(angle, velocity):
-        return 0 <= angle <= 180 and 1 <= velocity <= 999 and tryThrow(angle, velocity)[0] == target
+        return 0 <= angle <= 180 and 1 <= velocity <= MAX_VELOCITY and tryThrow(angle, velocity)[0] == target
 
     def distanceToTarget(throw):
         hit, x, y = tryThrow(*throw)
@@ -1699,13 +1724,13 @@ def chooseComputerShot(playerNum, wind, gravity, gor1, gor2, skylineSurf):
     s = COMPUTER_SEARCH
     aStep, vStep = s['angleStep'], s['velocityStep']
     coarse = [(a, v) for a in range(s['minAngle'], s['maxAngle'] + 1, aStep)
-                     for v in range(s['minVelocity'], s['maxVelocity'] + 1, vStep)]
+                     for v in range(min(s['minVelocity'], MAX_VELOCITY), min(s['maxVelocity'], MAX_VELOCITY) + 1, vStep)]
 
     def around(throw):
         # Every whole-number throw between this coarse throw and its coarse neighbors.
         a, v = throw
         return [(a2, v2) for a2 in range(max(a - aStep, 0), min(a + aStep, 180) + 1)
-                         for v2 in range(max(v - vStep, 1), min(v + vStep, 999) + 1)]
+                         for v2 in range(max(v - vStep, 1), min(v + vStep, MAX_VELOCITY) + 1)]
 
     tryThrows(coarse)
     coarseHits = set(throw for throw in coarse if hits(*throw))
@@ -1728,7 +1753,7 @@ def chooseComputerShot(playerNum, wind, gravity, gor1, gor2, skylineSurf):
         return (neighbors, -abs(a - center[0]) - abs(v - center[1]))
     # Try every throw the scoring below will look at in one go: the throws around the center and their neighbors.
     tryThrows([(a + da, v + dv) for a, v in around(center) for da in (-1, 0, 1) for dv in (-2, -1, 0, 1, 2)
-               if 0 <= a + da <= 180 and 1 <= v + dv <= 999])
+               if 0 <= a + da <= 180 and 1 <= v + dv <= MAX_VELOCITY])
     return max([throw for throw in around(center) if hits(*throw)], key=fineScore)
 
 def newComputerRound(level):
@@ -1800,12 +1825,12 @@ def victoryDance(screenSurf, x, y):
     for i in range(4):
         screenSurf.blit(GOR_LEFT_SURF, (x, y))
         updateScreen()
-        SPEAKER.play(MUSIC['victory'], wait=True)
-        time.sleep(0.2)
+        playAndWait(MUSIC['victory'])
+        computerPause(0.2)
         screenSurf.blit(GOR_RIGHT_SURF, (x, y))
         updateScreen()
-        SPEAKER.play(MUSIC['victory'], wait=True)
-        time.sleep(0.2)
+        playAndWait(MUSIC['victory'])
+        computerPause(0.2)
 
 
 def getBananaRect(x, y, shape):

@@ -184,12 +184,13 @@ class Speaker(object):
 
         return pygame.mixer.Sound(buffer=samples.tobytes() if hasattr(samples, 'tobytes') else samples.tostring())
 
-    def play(self, music, wait=False):
+    def play(self, music, wait=False, whileWaiting=None):
         """Plays a PLAY string and returns how many seconds it lasts.
 
         With wait=False the sound plays in the background while the game goes on, like QBasic's MB. If a sound is
         still playing, the new one starts when it ends, the way MB queued notes. With wait=True this returns only
-        after the sound has finished, like QBasic's MF, so an animation can move in step with the music."""
+        after the sound has finished, like QBasic's MF, so an animation can move in step with the music.
+        whileWaiting is a function to call again and again during that wait, such as one that lets the player quit."""
         key = (music,) + self.state.key()
         if key not in self.cache:
             notes = parsePlay(music, self.state)
@@ -199,8 +200,13 @@ class Speaker(object):
         self.state.tempo, self.state.octave, self.state.length, self.state.style = stateAfter
 
         if self.channel is None:
-            if wait:
+            if wait and whileWaiting is None:
                 time.sleep(seconds)
+            elif wait:
+                endTime = time.time() + seconds
+                while time.time() < endTime:
+                    whileWaiting()
+                    pygame.time.wait(5)
             return seconds
 
         if sound is None:
@@ -208,9 +214,9 @@ class Speaker(object):
             self.cache[key] = (notes, seconds, stateAfter, sound)
 
         if wait:
-            self.waitUntilQuiet()
+            self.waitUntilQuiet(whileWaiting)
             self.channel.play(sound)
-            self.waitUntilQuiet()
+            self.waitUntilQuiet(whileWaiting)
         elif self.channel.get_busy():
             self.channel.queue(sound)
         else:
@@ -226,7 +232,9 @@ class Speaker(object):
             self.cache[key] = self.makeSound([(BEEP_FREQUENCY, BEEP_SECONDS, 0)])
         self.channel.play(self.cache[key])
 
-    def waitUntilQuiet(self):
-        """Waits until the speaker has finished playing, including anything queued."""
+    def waitUntilQuiet(self, whileWaiting=None):
+        """Waits until the speaker has finished playing, including anything queued. See play() for whileWaiting."""
         while self.channel is not None and self.channel.get_busy():
+            if whileWaiting is not None:
+                whileWaiting()
             pygame.time.wait(5)

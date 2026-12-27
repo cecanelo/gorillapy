@@ -34,25 +34,17 @@ def save(surface, name):
     print('Saved %s' % os.path.normpath(path))
 
 def keysFor(text):
-    """The key presses that type text, as (key, mod) pairs: capital letters are typed with Shift held down."""
-    keys = []
-    for character in text:
-        if character == '\n':
-            keys.append((pygame.K_RETURN, 0))
-        elif character.isupper():
-            keys.append((ord(character.lower()), pygame.KMOD_LSHIFT))
-        else:
-            keys.append((ord(character), 0))
-    return keys
+    """The key presses that type text, as (key, character) pairs."""
+    return [(pygame.K_RETURN, '\r') if character == '\n' else (ord(character.lower()), character) for character in text]
 
 def typeKeysWhileWaiting(keys):
     """Makes the game's screen updates press the next key whenever no key is waiting, as if someone were typing."""
     realUpdate = g.updateScreen
     def updateAndType():
         realUpdate()
-        if keys and not pygame.event.peek(pygame.KEYUP):
-            key, mod = keys.pop(0)
-            pygame.event.post(pygame.event.Event(pygame.KEYUP, key=key, mod=mod))
+        if keys and not pygame.event.peek(pygame.KEYDOWN):
+            key, character = keys.pop(0)
+            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode=character))
     g.updateScreen = updateAndType
     return realUpdate
 

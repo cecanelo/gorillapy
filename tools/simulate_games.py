@@ -29,7 +29,7 @@ happens when the game's settings are the same as when the existing results were 
 already in the file; otherwise the script stops before playing anything. Use --replace to start the file over.
 """
 
-import argparse, csv, json, math, multiprocessing, os, random, sys, time
+import argparse, csv, json, math, multiprocessing, os, random, sys, tempfile, time
 
 os.environ.setdefault('SDL_VIDEODRIVER', 'dummy') # no window
 os.environ.setdefault('SDL_AUDIODRIVER', 'dummy') # no sound
@@ -229,6 +229,20 @@ def modelSettings(game):
         'run': {'gravity': GRAVITY, 'maxSoloThrows': MAX_SOLO_THROWS, 'maxMatchThrows': MAX_MATCH_THROWS, 'matchups': MATCHUPS},
     }))
 
+def checkCanSave(csvFile, settingsFile):
+    """Makes the folder for the results if it doesn't exist, and stops the script if the results couldn't be saved
+    there. Called before anything is played, so a long run is never lost. Existing files are left as they are."""
+    folder = os.path.dirname(os.path.abspath(csvFile))
+    try:
+        os.makedirs(folder, exist_ok=True)
+        for path in (csvFile, settingsFile):
+            if os.path.exists(path):
+                open(path, 'a').close() # only checks that it can be written
+            else:
+                tempfile.TemporaryFile(dir=folder).close() # only checks that a new file can be made here
+    except OSError as error:
+        sys.exit('The results could not be saved to %s: %s' % (csvFile, error))
+
 def loadExisting(csvFile, settingsFile, model, seeds):
     """Reads the results already in csvFile, after checking that the new rounds can be added to them. Stops the
     script, before anything is played, if they can't."""
@@ -288,6 +302,7 @@ def main():
         matchupWinds = [game.DEFAULT_DIFFICULTY]
 
     settingsFile = os.path.splitext(args.csv)[0] + '_settings.json'
+    checkCanSave(args.csv, settingsFile)
     model = modelSettings(game)
     oldRows, oldSettings = [], None
     if os.path.exists(args.csv) and not args.replace:
