@@ -81,7 +81,7 @@ Before `COMPUTER_MAX_ERROR` and `COMPUTER_SAFE_AIM` were added, we also measured
 | Medium | 20% | 20.5% | 19.4% to 21.9% |
 | Hard | 40% | 40.3% | 38.2% to 43.2% |
 
-All three were close to their targets. In the newer simulation [below](#results-with-these-values), they hit with 11%, 22% and 40% of first throws. In the older measurements, even with the smallest error allowed (0.5), the computer hit with only 92% to 95% of first throws.
+All three were close to their targets. In the newer simulation [below](#results-with-these-values), they hit with 11%, 22% and 39% of first throws. In the older measurements, even with the smallest error allowed (0.5), the computer hit with only 92% to 95% of first throws.
 
 The calibration covers only the first throw, with no wind and Earth gravity. Hit rates on other planets have not been calibrated.
 
@@ -142,43 +142,43 @@ How the values got to where they are:
 
 ### Results with these values
 
-A simulation of the current code (1,000 rounds for each level and wind, seed 1) meets both goals:
+A simulation of the current code (900 rounds for each level and wind: 300 with each of seeds 1, 2 and 3) meets both goals:
 
 | Level | First-throw hits, no wind | Average throws, no wind | Hit within the limit | Extra throws in Stormy wind |
 |---|---|---|---|---|
-| Easy | 11% | 5.8 | 95.6% within 15 | +52% |
-| Medium | 22% | 3.6 | 94.4% within 8 | +60% |
-| Hard | 40% | 2.0 | 96.3% within 4 | +49% |
+| Easy | 11% | 5.8 | 96.3% within 15 | +48% |
+| Medium | 22% | 3.6 | 94.0% within 8 | +58% |
+| Hard | 39% | 2.0 | 96.1% within 4 | +51% |
 
 In these rounds, the computer throws until it hits a gorilla that never throws back.
 
-**Known problem:** in 11 of the 3,000 Steady wind rounds (on 6 skylines), the computer hadn't hit after 100 throws, when the simulation stops. The same rounds failed before the last two settings were added. The cause hasn't been found yet.
+**Known problem:** in 14 of the 2,700 Steady wind rounds (on 6 skylines), the computer hadn't hit after 100 throws, when the simulation stops. This didn't happen in any other wind level. It also happened before the last two settings were added. The cause hasn't been found yet.
 
 To repeat this run:
 
 ```
-python3 tools/simulate_games.py --rounds 1000 --seed 1 --csv new_results.csv
+python3 tools/simulate_games.py --rounds 300 --seed 1 2 3 --matchup-winds all --csv new_results.csv
 ```
 
 ### Matchups between levels
 
-The same run also had the levels play each other, in Steady wind only, with 1,000 rounds for each pairing. The levels swap sides every round.
+The same run also had the levels play each other in every wind level, with 900 rounds for each pairing and wind. The levels swap sides every round. This is the share of rounds won by the first level named:
 
-| Matchup | Rounds won by the first level named |
-|---|---|
-| Easy against Medium | 29% |
-| Easy against Hard | 12% |
-| Medium against Hard | 24% |
+| Matchup | No wind | Steady | Gusty | Stormy |
+|---|---|---|---|---|
+| Easy against Medium | 31% | 28% | 34% | 33% |
+| Easy against Hard | 14% | 12% | 17% | 17% |
+| Medium against Hard | 27% | 27% | 31% | 32% |
 
 The left player always throws first, which is an advantage. Between two computers of the same level, the left side won:
 
-| Matchup | Rounds won by the side throwing first |
-|---|---|
-| Easy against Easy | 53% |
-| Medium against Medium | 55% |
-| Hard against Hard | 63% |
+| Matchup | No wind | Steady | Gusty | Stormy |
+|---|---|---|---|---|
+| Easy against Easy | 54% | 53% | 52% | 52% |
+| Medium against Medium | 56% | 57% | 53% | 55% |
+| Hard against Hard | 65% | 64% | 59% | 60% |
 
-The advantage is largest on Hard, where rounds are shortest. Neither calibration goal uses the matchups.
+Each figure is accurate to about 3 percentage points either way, so small differences between wind levels may be chance. The advantage of throwing first is largest on Hard, where rounds are shortest. Neither calibration goal uses the matchups.
 
 ## Running the tools
 
@@ -197,7 +197,7 @@ This prints lines to copy into `COMPUTER_LEVELS` in [src/gorillapy/\_\_init\_\_.
 ```
 python3 tools/simulate_games.py --quick          # 50 rounds per combination
 python3 tools/simulate_games.py                  # 300 rounds per combination
-python3 tools/simulate_games.py --rounds 1000 --no-matchups --seed 1 2 3 --csv notebooks/simulation_results.csv
+python3 tools/simulate_games.py --rounds 1000 --no-matchups --seed 1 2 3 --csv new_results.csv
 ```
 
 The computer plays every combination of computer level and wind level on the same skylines. The tool saves one line per round to a CSV file, with the settings used in a matching `_settings.json` file. It then prints a summary: how many throws each level needs, whether the levels meet their targets, and the win rates between levels. `--no-matchups` leaves out the games between levels.
@@ -208,4 +208,6 @@ If the CSV file already exists, new seeds are added to it, as long as the comput
 
 ### The results in this folder
 
-- [simulation_results_matchups.csv](simulation_results_matchups.csv) and [simulation_results_matchups_settings.json](simulation_results_matchups_settings.json): 1,000 rounds for each combination and each matchup with seed 1. The results and matchup tables above come from these files.
+- [simulation_results.csv](simulation_results.csv): one line per round, for 300 rounds of every combination with each of seeds 1, 2 and 3 (32,400 rounds). The results and matchup tables above come from this file.
+- [simulation_results_settings.json](simulation_results_settings.json): the game settings and options used for that run.
+- [simulation_summary.txt](simulation_summary.txt): the summary the tool printed at the end of that run.

@@ -1,0 +1,63 @@
+Playing 32400 rounds on 8 CPU cores...
+Saved every round to notebooks/simulation_results.csv (4730 s in total, 32400 rounds in the file)
+Saved the settings of these results to notebooks/simulation_results_settings.json
+
+SOLO ROUNDS: throws a computer level needs to hit (900 rounds each)
+
+Level   Wind       First throw  Average  Median   90% hit by  Worst   No hit  Hit itself
+Easy    No wind            11%      5.8       5           11     22        0           9
+Easy    Steady              7%      7.0       5           12      -        4          10
+Easy    Gusty               7%      7.6       6           16     49        0          15
+Easy    Stormy              7%      8.7       6           19     67        0          20
+
+Medium  No wind            22%      3.6       3            7     14        0           5
+Medium  Steady             14%      4.8       3            8      -        5           2
+Medium  Gusty              14%      5.0       4           10     49        0           4
+Medium  Stormy             14%      5.7       4           12     50        0           2
+
+Hard    No wind            39%      2.0       2            4      7        0           0
+Hard    Steady             31%      3.0       2            4      -        5           0
+Hard    Gusty              31%      2.7       2            5     33        0           0
+Hard    Stormy             31%      3.1       2            6     35        0           0
+
+CHECK 1: with the wind set to No wind, each level hits within its limit in at least 90% of rounds
+  Easy    within 15 throws:  96.3% (95% range  94.9% to  97.4%)  PASS
+  Medium  within  8 throws:  94.0% (95% range  92.3% to  95.4%)  PASS
+  Hard    within  4 throws:  96.1% (95% range  94.6% to  97.2%)  PASS
+
+CHECK 2: with the wind set to Stormy, each level needs at least 25% more throws on average than with No wind (same rounds compared)
+  Easy      +48% more throws (95% range +39% to +57%)  PASS
+  Medium    +58% more throws (95% range +49% to +68%)  PASS
+  Hard      +51% more throws (95% range +41% to +61%)  PASS
+
+MATCHUPS with the wind set to No wind: share of rounds won (sides swap every round; the left side always throws first)
+  Easy   vs Medium: Easy wins  31% (95% range 28% to 34%)
+  Easy   vs Hard  : Easy wins  14% (95% range 12% to 16%)
+  Medium vs Hard  : Medium wins  27% (95% range 24% to 30%)
+  Easy   vs Easy  : the side throwing first wins  54% (95% range 51% to 58%)
+  Medium vs Medium: the side throwing first wins  56% (95% range 52% to 59%)
+  Hard   vs Hard  : the side throwing first wins  65% (95% range 62% to 68%)
+
+MATCHUPS with the wind set to Steady: share of rounds won (sides swap every round; the left side always throws first)
+  Easy   vs Medium: Easy wins  28% (95% range 26% to 31%)
+  Easy   vs Hard  : Easy wins  12% (95% range 10% to 15%)
+  Medium vs Hard  : Medium wins  27% (95% range 24% to 30%)
+  Easy   vs Easy  : the side throwing first wins  53% (95% range 50% to 57%)
+  Medium vs Medium: the side throwing first wins  57% (95% range 54% to 60%)
+  Hard   vs Hard  : the side throwing first wins  64% (95% range 61% to 67%)
+
+MATCHUPS with the wind set to Gusty: share of rounds won (sides swap every round; the left side always throws first)
+  Easy   vs Medium: Easy wins  34% (95% range 31% to 37%)
+  Easy   vs Hard  : Easy wins  17% (95% range 15% to 20%)
+  Medium vs Hard  : Medium wins  31% (95% range 28% to 34%)
+  Easy   vs Easy  : the side throwing first wins  52% (95% range 49% to 56%)
+  Medium vs Medium: the side throwing first wins  53% (95% range 50% to 57%)
+  Hard   vs Hard  : the side throwing first wins  59% (95% range 56% to 62%)
+
+MATCHUPS with the wind set to Stormy: share of rounds won (sides swap every round; the left side always throws first)
+  Easy   vs Medium: Easy wins  33% (95% range 30% to 37%)
+  Easy   vs Hard  : Easy wins  17% (95% range 14% to 19%)
+  Medium vs Hard  : Medium wins  32% (95% range 29% to 35%)
+  Easy   vs Easy  : the side throwing first wins  52% (95% range 48% to 55%)
+  Medium vs Medium: the side throwing first wins  55% (95% range 52% to 59%)
+  Hard   vs Hard  : the side throwing first wins  60% (95% range 57% to 64%)

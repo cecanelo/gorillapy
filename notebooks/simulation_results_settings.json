@@ -123,12 +123,39 @@
   "runs": [
     {
       "seed": 1,
-      "rounds": 1000,
+      "rounds": 300,
       "matchupWinds": [
-        2
+        1,
+        2,
+        3,
+        4
       ],
-      "finished": "2026-12-27 15:30:13",
-      "secondsTaken": 2801
+      "finished": "2026-12-27 21:19:15",
+      "secondsTaken": 1577
+    },
+    {
+      "seed": 2,
+      "rounds": 300,
+      "matchupWinds": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "finished": "2026-12-27 21:19:15",
+      "secondsTaken": 1577
+    },
+    {
+      "seed": 3,
+      "rounds": 300,
+      "matchupWinds": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "finished": "2026-12-27 21:19:15",
+      "secondsTaken": 1577
     }
   ],
   "checks": {
